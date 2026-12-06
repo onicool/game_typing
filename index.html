@@ -1,6 +1,160 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>打天使（だてんし）</title></head>
-<body><div id="angel-ui-studio"><div class="av-app" id="angel-app"><header class="av-chrome"><span class="av-brand">打天使 <small>だてんし</small></span><nav aria-label="ゲームの画面"><button type="button" data-view="title">タイトル</button><button type="button" data-view="characters">天使</button><button type="button" data-view="journey">旅の地図</button><button type="button" data-view="training">練習</button><button type="button" data-view="records">記録</button></nav><button type="button" class="av-action" data-action="settings" id="open-settings">設定</button></header><main class="av-main" id="angel-main"></main><p class="av-storage" id="settings-storage-state" role="status" hidden></p></div>
-<section class="av-modal" id="pause-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-note" tabindex="-1" hidden><div class="av-modal-box"><p class="av-eyebrow">ひと息つこう</p><h2 id="pause-title">一時停止</h2><p id="pause-note"></p><div class="av-modal-actions"><button type="button" class="av-action primary" data-action="resume" id="pause-resume">続きを打つ</button><button type="button" class="av-action" data-action="finish" id="pause-finish">終了して記録を保存</button><button type="button" class="av-action" data-action="retry" id="pause-retry">やり直す（未保存分は残りません）</button><button type="button" class="av-action" data-action="title" id="pause-title-home">タイトルへ（未保存分は残りません）</button><button type="button" class="av-action" data-action="map" id="pause-map">地図へ戻る（未保存分は残りません）</button></div></div></section>
-<section class="av-modal" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-describedby="settings-save-state" tabindex="-1" hidden><div class="av-modal-box"><p class="av-eyebrow">自分のペースで</p><h2 id="settings-title">演出と音声</h2><p id="settings-save-state" role="status" hidden></p><div class="av-modal-actions"><button type="button" class="av-action" data-action="motion">前進と突破の動き <b id="setting-motion"></b></button><button type="button" class="av-action" data-action="graphics">描画の負荷 <b id="setting-graphics"></b></button><button type="button" class="av-action" data-action="sound" id="sound-toggle">効果音 <b id="setting-sound"></b></button><label class="av-volume">効果音の音量 <input type="range" id="sound-volume" min="0" max="1" step="0.05" aria-label="効果音の音量"></label><button type="button" class="av-action" data-action="music" id="music-toggle">BGM <b id="setting-music"></b></button><label class="av-volume">BGMの音量 <input type="range" id="music-volume" min="0" max="1" step="0.05" aria-label="BGMの音量"></label><p id="music-status" class="av-footnote" role="status"></p><button type="button" class="av-action primary" data-action="close-settings" id="close-settings">戻る</button></div><p class="av-footnote">動きを減らすOS設定も尊重します。音声が使えなくても入力と保存は続けられます。</p></div></section>
-</div><script type="module" src="/src/main.ts"></script></body></html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="正統派日本語・英語タイピングゲーム「快打 — KAIDA」。指先の爽快感とリアルタイムの弱点分析で、楽しみながら確実にタイピングが上達します。">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <title>快打 — KAIDA | 正統派タイピング</title>
+</head>
+<body data-theme="washi">
+  <div id="kaida-root" class="kaida-shell">
+    <header class="topbar" id="topbar">
+      <button type="button" class="brand" data-nav="home" id="nav-brand">
+        <span class="brand-mark" aria-hidden="true">打</span>
+        <span class="brand-text"><b>快打</b><small>KAIDA</small></span>
+      </button>
+      <nav class="topnav" aria-label="メインメニュー">
+        <button type="button" data-nav="home" id="nav-home">ホーム</button>
+        <button type="button" data-nav="drills" id="nav-drills">基礎・弱点特訓</button>
+        <button type="button" data-nav="analytics" id="nav-analytics">分析・記録</button>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="theme-toggle" aria-label="テーマ切替"></button>
+        <button type="button" class="icon-btn" id="open-settings">設定</button>
+      </div>
+    </header>
+
+    <main id="app-main" class="app-main"></main>
+
+    <p id="storage-status" class="storage-banner" role="status" hidden></p>
+
+    <section class="modal" id="pause-dialog" role="dialog" aria-modal="true" aria-labelledby="pause-title" aria-describedby="pause-note" tabindex="-1" hidden>
+      <div class="modal-box">
+        <p class="eyebrow">一時停止</p>
+        <h2 id="pause-title">ひと息つこう</h2>
+        <p id="pause-note" class="modal-note"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn primary" data-pause="resume" id="pause-resume">続きを打つ (Esc)</button>
+          <button type="button" class="btn" data-pause="finish" id="pause-finish">終了して記録を保存</button>
+          <button type="button" class="btn" data-pause="retry" id="pause-retry">最初からやり直す</button>
+          <button type="button" class="btn ghost" data-pause="home" id="pause-home">ホームへ戻る（保存されません）</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="modal" id="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" aria-describedby="settings-save-state" tabindex="-1" hidden>
+      <div class="modal-box modal-wide">
+        <div class="modal-head">
+          <div>
+            <p class="eyebrow">環境設定</p>
+            <h2 id="settings-title">打鍵・音・演出</h2>
+          </div>
+          <button type="button" class="btn ghost compact" data-action="close-settings" id="close-settings-x" aria-label="閉じる">✕</button>
+        </div>
+        <p id="settings-save-state" class="modal-note" role="status" hidden></p>
+
+        <div class="settings-grid">
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>外観テーマ</strong>
+              <small>目に優しい和紙（明）と集中向けの墨漆（暗）</small>
+            </div>
+            <div class="seg" id="set-theme">
+              <button type="button" data-val="washi">和紙</button>
+              <button type="button" data-val="sumi">墨漆</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>ガイドキーボード</strong>
+              <small>次に打つキーと担当の指を表示（プレイ中 F2 で切替可）</small>
+            </div>
+            <div class="seg" id="set-kb">
+              <button type="button" data-val="always">常時</button>
+              <button type="button" data-val="on-miss">ミス時</button>
+              <button type="button" data-val="hidden">非表示</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>開始タイミング</strong>
+              <small>最初の1打で即開始するか、3秒の構えを入れるか</small>
+            </div>
+            <div class="seg" id="set-countdown">
+              <button type="button" data-val="instant">即スタート</button>
+              <button type="button" data-val="3sec">3秒準備</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>打鍵音色</strong>
+              <small>好みの打鍵フィードバックを選択</small>
+            </div>
+            <div class="setting-controls">
+              <div class="seg" id="set-sound-profile">
+                <button type="button" data-val="tactile">タクタイル</button>
+                <button type="button" data-val="crystal">クリスタル</button>
+                <button type="button" data-val="typewriter">タイプ</button>
+                <button type="button" data-val="minimal">控えめ</button>
+              </div>
+              <button type="button" class="btn compact" id="preview-sound">試聴</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>効果音（SFX）</strong>
+              <small id="sound-status">有効</small>
+            </div>
+            <div class="setting-controls">
+              <button type="button" class="btn compact" id="sound-toggle"></button>
+              <input type="range" id="sound-volume" min="0" max="1" step="0.05" aria-label="効果音の音量">
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>BGM（グルーヴ生成）</strong>
+              <small>Web Audio で生成する集中用リズム（コンボ連動）</small>
+            </div>
+            <div class="setting-controls">
+              <div class="seg" id="set-bgm-style">
+                <button type="button" data-val="off">オフ</button>
+                <button type="button" data-val="lofi">Lo-fi</button>
+                <button type="button" data-val="drive">Drive</button>
+              </div>
+              <input type="range" id="bgm-volume" min="0" max="1" step="0.05" aria-label="BGMの音量">
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-label">
+              <strong>視覚エフェクト</strong>
+              <small>打鍵パーティクル・衝撃波・フローティング文字</small>
+            </div>
+            <div class="seg" id="set-fx">
+              <button type="button" data-val="full">フル</button>
+              <button type="button" data-val="subtle">控えめ</button>
+              <button type="button" data-val="off">オフ</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <p class="muted small">OSの「視差効果を減らす」設定も自動的に反映します。</p>
+          <button type="button" class="btn primary" data-action="close-settings" id="close-settings">完了</button>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

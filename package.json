@@ -1,7 +1,8 @@
 {
-  "name": "angel-typing",
+  "name": "kaida-typing",
+  "description": "快打 — KAIDA: 正統派日本語・英語タイピングゲーム",
   "private": true,
-  "version": "0.0.1",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

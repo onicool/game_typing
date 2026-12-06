@@ -154,12 +154,125 @@ neon chrome laser plasma vapor static glitch override reboot uplink
 
 const strip = (ws: { display: string; reading: string }[]): Word[] => ws.map(({ display, reading }) => ({ display, reading }));
 
+const BASIC_EXTRA = jp(`
+風 かぜ
+光 ひかり
+空 そら
+星 ほし
+月 つき
+海 うみ
+森 もり
+山 やま
+川 かわ
+雪 ゆき
+雲 くも
+虹 にじ
+花 はな
+緑 みどり
+朝 あさ
+昼 ひる
+夜 よる
+春 はる
+夏 なつ
+秋 あき
+冬 ふゆ
+声 こえ
+音 おと
+歌 うた
+夢 ゆめ
+愛 あい
+心 こころ
+笑顔 えがお
+拍手 はくしゅ
+手紙 てがみ
+絵本 えほん
+地図 ちず
+時計 とけい
+鍵 かぎ
+扉 とびら
+窓 まど
+机 つくえ
+椅子 いす
+茶碗 ちゃわん
+傘 かさ
+靴 くつ
+帽子 ぼうし
+眼鏡 めがね
+笑顔 えがお
+散歩 さんぽ
+読書 どくしょ
+冒険 ぼうけん
+希望 きぼう
+勇気 ゆうき
+努力 どりょく
+成長 せいちょう
+笑顔 えがお
+感謝 かんしゃ
+発見 はっけん
+`);
+
+const MASTER_EXTRA = jp(`
+七転び八起き ななころびやおき
+百聞は一見に如かず ひゃくぶんはいっけんにしかず
+虎穴に入らずんば虎子を得ず こけつにいらずんばこじをえず
+晴耕雨読 せいこううどく
+明鏡止水 めいきょうしすい
+縦横無尽 じゅうおうむじん
+一心同体 いっしんどうたい
+画竜点睛 がりょうてんせい
+桜梅桃李 おうばいとうり
+自画自賛 じがじさん
+捲土重来 けんどちょうらい
+大義名分 たいぎめいぶん
+破天荒 はてんこう
+森羅万象 しんらばんしょう
+泰然自若 たいぜんじじゃく
+電光石火 でんこうせっか
+疾風迅雷 しっぷうじんらい
+一期一会 いちごいちえ
+温故知新 おんこちしん
+切磋琢磨 せっさたくま
+不撓不屈 ふとうふくつ
+臨機応変 りんきおうへん
+起死回生 きしかいせい
+日進月歩 にっしんげっぽ
+継続は力なり けいぞくはちからなり
+千里の道も一歩から せんりのみちもいっぽから
+雨降って地固まる あめふってじかたまる
+急がば回れ いそがばまわれ
+笑う門には福来る わらうかどにはふくきたる
+能ある鷹は爪を隠す のうあるたかはつめをかくす
+`);
+
+const BASIC_WORDS = uniqueWords([...strip(JP_WORDS.filter(w => w.tier === 1)), ...BASIC_EXTRA], 'jp-basic');
+const MASTER_WORDS = uniqueWords([...strip(JP_WORDS.filter(w => w.tier >= 2)), ...MASTER_EXTRA], 'jp-master');
+
+export interface CourseMeta {
+  id: string;
+  title: string;
+  badge: string;
+  description: string;
+  level: string;
+}
+
+export const COURSE_META: CourseMeta[] = [
+  { id: 'jp-basic', title: '初級・リズム入門', badge: 'BASIC', level: '入門〜中級', description: '2〜4文字の短い日本語で、ホームポジションと打鍵のリズムを掴む。' },
+  { id: 'jp-core', title: '標準・総合ワード', badge: 'STANDARD', level: '全レベル', description: '日常語・IT用語・カタカナ・四字熟語までバランスよく網羅。' },
+  { id: 'jp-master', title: '上級・達人ワード', badge: 'MASTER', level: '上級', description: '長めの熟語・ことわざ・カタカナ複合語で高速コンボを鍛える。' },
+  { id: 'jp-knowledge', title: '教養の短文', badge: 'ESSAY', level: '短文・句読点', description: '科学・歴史・文化・先人の言葉を出典付きで美しく打つ。' },
+  { id: 'jp-passages', title: '長文集中練習', badge: 'PASSAGE', level: '長文', description: '複数の文が続く長文で、視線移動と持久力を養う。' },
+  { id: 'jp-knowledge-passages', title: '教養の長文', badge: 'LONG ESSAY', level: '長文・教養', description: 'まとまった解説文を読み進めながら正確に打つ持久走。' },
+  { id: 'en-core', title: 'English Direct', badge: 'ENGLISH', level: '英語', description: 'プログラミング・日常英単語のダイレクト入力コース。' },
+];
+
 export const DICTIONARIES: Dictionary[] = [
-  { id: 'jp-core', name: '日本語', label: 'JP / ROMAJI', words: uniqueWords([...JAPANESE, ...strip(JP_WORDS)], 'jp-core') },
-  { id: 'en-core', name: 'English', label: 'EN / DIRECT', words: uniqueWords([...ENGLISH, ...strip(EN_WORDS)], 'en-core') },
-  { id: 'jp-passages', name: '長文練習', label: 'JP / LONG PRACTICE', kind: 'passage', words: uniqueWords(PASSAGES, 'jp-passages') },
+  { id: 'jp-core', name: '標準・総合ワード', label: 'JP / STANDARD', words: uniqueWords([...JAPANESE, ...strip(JP_WORDS)], 'jp-core') },
+  { id: 'en-core', name: 'English Direct', label: 'EN / DIRECT', words: uniqueWords([...ENGLISH, ...strip(EN_WORDS)], 'en-core') },
+  { id: 'jp-passages', name: '長文集中練習', label: 'JP / LONG PRACTICE', kind: 'passage', words: uniqueWords(PASSAGES, 'jp-passages') },
   { id: 'jp-knowledge', name: '教養の短文・先人の要旨', label: '学び / ROMAJI', words: uniqueWords(KNOWLEDGE_WORDS, 'jp-knowledge') },
   { id: 'jp-knowledge-passages', name: '教養の長文', label: '学び / LONG PRACTICE', kind: 'passage', words: uniqueWords(KNOWLEDGE_PASSAGES, 'jp-knowledge-passages') },
+  { id: 'jp-basic', name: '初級・リズム入門', label: 'JP / BASIC', words: BASIC_WORDS },
+  { id: 'jp-master', name: '上級・達人ワード', label: 'JP / MASTER', words: MASTER_WORDS },
 ];
 
 /** Stable across seeds, sessions and spelling preferences. */

@@ -1,7 +1,4 @@
 import type { StoredKey } from './types';
-import type { Character } from '../game/journey';
-import type { Rank } from '../game/score';
-import type { Difficulty } from '../game/battle';
 
 export type SessionMeta = {
   session: string;
@@ -10,15 +7,14 @@ export type SessionMeta = {
   kanaPerSec: number;
   accuracy: number;
   endedAt: number;
-  character?: Character;
+  character?: string;
   score?: number;
-  rank?: Rank | null;
+  rank?: string | null;
   routeVersion?: number;
   elapsedMs?: number;
   scope?: 'route' | 'chapter' | 'boss';
   seed?: number;
-  difficulty?: Difficulty;
-  /** Hard-mode rules are versioned independently of unchanged normal chapters. */
+  difficulty?: string;
   seraphVersion?: number;
   outcome?: 'cleared' | 'lost' | 'quit';
   endReason?: 'finish' | 'word-limit' | 'defeat' | 'user';
@@ -33,13 +29,18 @@ export type SessionMeta = {
   bossResolved?: number;
   bossCracks?: number;
   bossResets?: number;
-  /** Calendar identity is captured at start, never recomputed when saving. */
   dailyDate?: string;
   dailyZone?: string;
   dailyVersion?: number;
-  /** Collection claim committed with this session; the collection is a union. */
   memoryVersion?: number;
   memoryBits?: number;
+  rating?: number;
+  grade?: string;
+  maxChain?: number;
+  wordsDone?: number;
+  wave?: number;
+  durationMs?: number;
+  courseId?: string;
 };
 interface EventRecord { session: string; dict: string; endedAt: number; events: StoredKey[] }
 /** A persistent result is returned only after both stores commit. */
