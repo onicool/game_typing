@@ -36,15 +36,48 @@ export function fingerZone(key: string): string {
   return `${info.hand.toLowerCase()}${info.finger}`;
 }
 
+function buildHandSvg(side: 'left' | 'right'): string {
+  if (side === 'left') {
+    return `
+      <svg class="kb-hand-svg kb-hand-left" viewBox="0 0 88 76" aria-hidden="true">
+        <rect class="kb-finger zone-l4" data-finger="l4" x="6" y="20" width="11" height="30" rx="5.5" />
+        <rect class="kb-finger zone-l3" data-finger="l3" x="20" y="10" width="12" height="38" rx="6" />
+        <rect class="kb-finger zone-l2" data-finger="l2" x="35" y="6" width="12" height="42" rx="6" />
+        <rect class="kb-finger zone-l1" data-finger="l1" x="50" y="12" width="12" height="36" rx="6" />
+        <rect class="kb-finger zone-thumb" data-finger="thumb" x="65" y="34" width="16" height="12" rx="6" transform="rotate(24 73 40)" />
+        <path class="kb-palm" d="M10 48 C10 44 62 44 64 48 L62 64 C60 70 16 70 12 64 Z" />
+      </svg>
+    `;
+  }
+  return `
+    <svg class="kb-hand-svg kb-hand-right" viewBox="0 0 88 76" aria-hidden="true">
+      <rect class="kb-finger zone-thumb" data-finger="thumb" x="7" y="34" width="16" height="12" rx="6" transform="rotate(-24 15 40)" />
+      <rect class="kb-finger zone-r1" data-finger="r1" x="26" y="12" width="12" height="36" rx="6" />
+      <rect class="kb-finger zone-r2" data-finger="r2" x="41" y="6" width="12" height="42" rx="6" />
+      <rect class="kb-finger zone-r3" data-finger="r3" x="56" y="10" width="12" height="38" rx="6" />
+      <rect class="kb-finger zone-r4" data-finger="r4" x="71" y="20" width="11" height="30" rx="5.5" />
+      <path class="kb-palm" d="M24 48 C26 44 78 44 78 48 L76 64 C72 70 28 70 26 64 Z" />
+    </svg>
+  `;
+}
+
+function keyLabel(k: string): string {
+  return k === ' ' ? 'SPACE' : k.toUpperCase();
+}
+
 export class TactileKeyboard {
   private container: HTMLElement | null = null;
   private keys = new Map<string, HTMLElement>();
   private guideEl: HTMLElement | null = null;
+  private compareEl: HTMLElement | null = null;
   private boardEl: HTMLElement | null = null;
+  private fingerEls: SVGElement[] = [];
   private mode: KeyboardMode = 'always';
   private expected: string[] = [];
   private missRevealed = false;
   private pressTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private compareTimer: ReturnType<typeof setTimeout> | null = null;
+  private correctHintTimer: ReturnType<typeof setTimeout> | null = null;
 
   mount(container: HTMLElement | null) {
     this.unmount();
@@ -61,6 +94,24 @@ export class TactileKeyboard {
     guide.setAttribute('aria-live', 'polite');
     this.guideEl = guide;
     wrap.append(guide);
+
+    const compare = document.createElement('div');
+    compare.className = 'kb-miss-compare';
+    compare.setAttribute('role', 'status');
+    compare.hidden = true;
+    this.compareEl = compare;
+    wrap.append(compare);
+
+    const deck = document.createElement('div');
+    deck.className = 'kb-deck';
+
+    const leftHand = document.createElement('div');
+    leftHand.className = 'kb-hand-panel';
+    leftHand.innerHTML = `${buildHandSvg('left')}<span class="kb-hand-label">左手</span>`;
+
+    const rightHand = document.createElement('div');
+    rightHand.className = 'kb-hand-panel';
+    rightHand.innerHTML = `${buildHandSvg('right')}<span class="kb-hand-label">右手</span>`;
 
     const rowsWrap = document.createElement('div');
     rowsWrap.className = 'kb-board';
@@ -100,8 +151,11 @@ export class TactileKeyboard {
     rowsWrap.append(spaceRow);
     this.keys.set(' ', spaceCap);
 
-    wrap.append(rowsWrap);
+    deck.append(leftHand, rowsWrap, rightHand);
+    wrap.append(deck);
     container.append(wrap);
+
+    this.fingerEls = Array.from(wrap.querySelectorAll<SVGElement>('.kb-finger[data-finger]'));
     this.syncVisibility();
     this.renderExpected();
   }
@@ -109,8 +163,18 @@ export class TactileKeyboard {
   unmount() {
     for (const timer of this.pressTimers.values()) clearTimeout(timer);
     this.pressTimers.clear();
+    if (this.compareTimer) {
+      clearTimeout(this.compareTimer);
+      this.compareTimer = null;
+    }
+    if (this.correctHintTimer) {
+      clearTimeout(this.correctHintTimer);
+      this.correctHintTimer = null;
+    }
     this.keys.clear();
+    this.fingerEls = [];
     this.guideEl = null;
+    this.compareEl = null;
     this.boardEl = null;
     if (this.container) this.container.innerHTML = '';
     this.container = null;
@@ -143,8 +207,14 @@ export class TactileKeyboard {
       const timer = setTimeout(() => {
         cap.classList.remove('is-pressed', 'is-hit', 'is-miss');
         this.pressTimers.delete(key);
-      }, 170);
+      }, 190);
       this.pressTimers.set(key, timer);
+    }
+
+    if (!correct) {
+      this.showMissComparison(key);
+    } else {
+      this.clearMissComparison();
     }
 
     if (this.mode === 'on-miss') {
@@ -156,6 +226,46 @@ export class TactileKeyboard {
         this.syncVisibility();
       }
     }
+  }
+
+  private showMissComparison(pressedKey: string) {
+    const primary = this.expected[0]?.toLowerCase();
+    if (this.compareEl && primary) {
+      const pressedLabel = keyLabel(pressedKey);
+      const expectedLabel = keyLabel(primary);
+      const expectedFinger = fingerName(primary);
+      this.compareEl.hidden = false;
+      this.compareEl.innerHTML = `
+        <span class="kb-cmp-miss">押下 <kbd>${escapeHtml(pressedLabel)}</kbd></span>
+        <span class="kb-cmp-arrow" aria-hidden="true">→</span>
+        <span class="kb-cmp-correct">正解 <kbd>${escapeHtml(expectedLabel)}</kbd>${expectedFinger ? ` <small>(${escapeHtml(expectedFinger)})</small>` : ''}</span>
+      `;
+      if (this.compareTimer) clearTimeout(this.compareTimer);
+      this.compareTimer = setTimeout(() => {
+        if (this.compareEl) this.compareEl.hidden = true;
+      }, 1700);
+    }
+
+    if (primary) {
+      const expectedCap = this.keys.get(primary);
+      if (expectedCap) {
+        expectedCap.classList.remove('is-expected-correct');
+        void expectedCap.offsetWidth;
+        expectedCap.classList.add('is-expected-correct');
+        if (this.correctHintTimer) clearTimeout(this.correctHintTimer);
+        this.correctHintTimer = setTimeout(() => {
+          expectedCap.classList.remove('is-expected-correct');
+        }, 650);
+      }
+    }
+  }
+
+  private clearMissComparison() {
+    if (this.compareTimer) {
+      clearTimeout(this.compareTimer);
+      this.compareTimer = null;
+    }
+    if (this.compareEl) this.compareEl.hidden = true;
   }
 
   private syncVisibility() {
@@ -170,15 +280,22 @@ export class TactileKeyboard {
     for (const [k, cap] of this.keys) {
       cap.classList.toggle('is-target', targets.has(k));
     }
-    if (!this.guideEl) return;
+
+    // Highlight active finger on SVG hand indicators
     const primary = this.expected[0];
+    const primaryZone = primary ? fingerZone(primary) : '';
+    for (const el of this.fingerEls) {
+      el.classList.toggle('is-active', primaryZone !== '' && el.dataset.finger === primaryZone);
+    }
+
+    if (!this.guideEl) return;
     if (!primary) {
       this.guideEl.innerHTML = '<span class="kb-guide-muted">キーを入力すると開始します</span>';
       return;
     }
-    const label = primary === ' ' ? 'SPACE' : primary.toUpperCase();
+    const label = keyLabel(primary);
     const finger = fingerName(primary);
-    const alts = this.expected.slice(1, 3).map(k => k === ' ' ? 'SPACE' : k.toUpperCase()).join(' / ');
+    const alts = this.expected.slice(1, 3).map(keyLabel).join(' / ');
     this.guideEl.innerHTML = `
       <span class="kb-guide-chip">次のキー <kbd>${escapeHtml(label)}</kbd>${finger ? ` <b>${escapeHtml(finger)}</b>` : ''}</span>
       ${alts ? `<span class="kb-guide-alt">別綴り候補: ${escapeHtml(alts)}</span>` : ''}
