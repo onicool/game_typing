@@ -1,0 +1,126 @@
+/* ---- Tactile On-Screen Keyboard --------------------------------------- */
+
+.kb-trainer {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 0.8rem 1rem 1rem;
+  box-shadow: var(--shadow-sm);
+}
+.kb-trainer.is-collapsed .kb-board {
+  display: none;
+}
+.kb-trainer.is-collapsed {
+  padding: 0.55rem 1rem;
+}
+
+.kb-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.83rem;
+}
+.kb-trainer.is-collapsed .kb-guide-bar {
+  margin-bottom: 0;
+}
+
+.kb-guide-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--ink-soft);
+}
+.kb-guide-chip b { color: var(--ink); }
+.kb-guide-alt { color: var(--ink-muted); font-size: 0.78rem; }
+.kb-guide-hint { color: var(--ink-muted); font-size: 0.76rem; }
+
+.kb-board {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  align-items: center;
+  user-select: none;
+}
+
+.kb-tr-row {
+  display: flex;
+  gap: 0.34rem;
+}
+.kb-row-0 { padding-left: 0; }
+.kb-row-1 { padding-left: 16px; }
+.kb-row-2 { padding-left: 28px; }
+.kb-row-3 { padding-left: 44px; }
+
+.kb-cap {
+  position: relative;
+  width: 44px;
+  height: 40px;
+  border-radius: 7px;
+  background: var(--cap-bg);
+  color: var(--cap-ink);
+  border: 1px solid var(--line);
+  border-bottom: 3px solid var(--line-strong);
+  box-shadow: 0 2px 0 var(--cap-shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: transform 0.08s ease, background-color 0.1s ease, border-color 0.1s ease;
+}
+.kb-cap-space {
+  width: 220px;
+  height: 32px;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+}
+.kb-homing-bump {
+  position: absolute;
+  bottom: 5px;
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink-muted);
+  opacity: 0.6;
+}
+
+/* Subtle finger-zone base accents */
+.kb-cap.zone-l4, .kb-cap.zone-r4 { border-bottom-color: rgba(217, 72, 38, 0.45); }
+.kb-cap.zone-l3, .kb-cap.zone-r3 { border-bottom-color: rgba(217, 130, 24, 0.45); }
+.kb-cap.zone-l2, .kb-cap.zone-r2 { border-bottom-color: rgba(15, 139, 109, 0.45); }
+.kb-cap.zone-l1, .kb-cap.zone-r1 { border-bottom-color: rgba(68, 108, 148, 0.45); }
+
+.kb-cap.is-target {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.kb-cap.is-pressed {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.kb-cap.is-hit {
+  background: var(--jade);
+  border-color: var(--jade);
+  color: #fff;
+}
+.kb-cap.is-miss {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+@media (max-width: 640px) {
+  .kb-trainer { padding: 0.65rem 0.55rem 0.8rem; }
+  .kb-tr-row { gap: 3px; }
+  .kb-cap { width: 26px; height: 31px; font-size: 0.66rem; }
+  .kb-cap-space { width: 140px; height: 26px; }
+  .kb-row-1 { padding-left: 6px; }
+  .kb-row-2 { padding-left: 11px; }
+  .kb-row-3 { padding-left: 16px; }
+}
