@@ -14,6 +14,10 @@ const SEVERITY_CLASS: Record<Severity, string> = {
 const SEVERITY_LABEL: Record<Severity, string> = {
   CRITICAL: '最優先', HIGH: '高', MED: '中', LOW: '低', INVESTIGATING: '確認中',
 };
+const HAND_FINGER_LABEL: Record<string, string> = {
+  L4: '左手・小指', L3: '左手・薬指', L2: '左手・中指', L1: '左手・人差し指',
+  R1: '右手・人差し指', R2: '右手・中指', R3: '右手・薬指', R4: '右手・小指',
+};
 
 /** ratio = key latency / overall latency: fast → jade, typical → stone slate, slow → amber → vermilion. */
 function heatColor(ratio: number): string {
@@ -32,6 +36,12 @@ function heatColor(ratio: number): string {
   return `rgb(${c0.map((c, j) => Math.round(c + (c1[j] - c) * k)).join(',')})`;
 }
 
+function keyFingerLabel(ch: string): string {
+  const pos = FINGER[ch.toLowerCase()];
+  if (!pos) return '';
+  return HAND_FINGER_LABEL[`${pos.hand}${pos.finger}`] ?? '';
+}
+
 function keyboard(report: Report, metric: 'latency' | 'miss'): string {
   const byKey = new Map(report.keys.map((k) => [k.key.toLowerCase(), k]));
   const overallMiss = 1 - report.accuracy;
@@ -42,8 +52,12 @@ function keyboard(report: Report, metric: 'latency' | 'miss'): string {
       const ratio = metric === 'latency'
         ? st.latencyMs / (report.overallLatencyMs || 1)
         : 0.8 + (st.missRate - overallMiss) * 10;
+      const diffMs = Math.round(st.latencyMs - report.overallLatencyMs);
+      const diffText = `${diffMs >= 0 ? '+' : ''}${diffMs}ms`;
+      const finger = keyFingerLabel(ch);
+      const detail = `${ch.toUpperCase()}${finger ? `（${finger}）` : ''}｜平均 ${Math.round(st.latencyMs)}ms（全体比 ${diffText}）｜ミス率 ${(st.missRate * 100).toFixed(1)}%｜${st.n}打`;
       const tip = `${ch.toUpperCase()}  ${Math.round(st.latencyMs)}ms / ミス ${(st.missRate * 100).toFixed(1)}% / ${st.n}回（クリックで特訓）`;
-      return `<button type="button" class="kb-key kb-key-btn" data-drill-key="${esc(ch)}" style="background:${heatColor(ratio)}" title="${esc(tip)}"><b>${esc(ch.toUpperCase())}</b><span>${Math.round(st.latencyMs)}</span></button>`;
+      return `<button type="button" class="kb-key kb-key-btn" data-drill-key="${esc(ch)}" data-key-detail="${esc(detail)}" style="background:${heatColor(ratio)}" title="${esc(tip)}"><b>${esc(ch.toUpperCase())}</b><span>${Math.round(st.latencyMs)}</span></button>`;
     });
     return `<div class="kb-row" style="padding-left:${ROW_INDENT[r]}px">${keys.join('')}</div>`;
   }).join('');
@@ -61,11 +75,29 @@ function trendChart(report: Report): string {
     let value = values[0];
     return values.map(v => (value += (v - value) / 3));
   };
+  const xAt = (i: number) => P + i / (pts.length - 1) * (W - 2 * P);
+  const yAt = (v: number, lo: number, hi: number) => bottom - (v - lo) / (hi - lo || 1) * (bottom - top);
   const line = (values: number[], lo: number, hi: number): string => values.map((v, i) =>
-    `${(P + i / (values.length - 1) * (W - 2 * P)).toFixed(1)},${(bottom - (v - lo) / (hi - lo || 1) * (bottom - top)).toFixed(1)}`).join(' ');
+    `${xAt(i).toFixed(1)},${yAt(v, lo, hi).toFixed(1)}`).join(' ');
   const series = (name: string, values: number[], lo: number, hi: number, color: string): string => `
     <polyline data-series="${name}" points="${line(values, lo, hi)}" fill="none" stroke="${color}" stroke-width="1.6" opacity="0.45" />
     <polyline data-series="${name}-ema" points="${line(ema(values), lo, hi)}" fill="none" stroke="${color}" stroke-width="2.6" stroke-dasharray="5 3" />`;
+
+  const interactiveDots = pts.map((pt, i) => {
+    const cx = xAt(i).toFixed(1);
+    const cySpeed = yAt(speed[i], speedLo, speedHi).toFixed(1);
+    const cyAcc = yAt(accuracy[i], accuracyLo, 1).toFixed(1);
+    const summary = `ラン #${i + 1}｜速度 ${speed[i].toFixed(2)} 字/秒｜正確率 ${(accuracy[i] * 100).toFixed(1)}%｜平均遅延 ${Math.round(pt.latencyMs)}ms`;
+    return `
+      <g class="trend-hit-group" data-trend-detail="${esc(summary)}" tabindex="0" role="button" aria-label="${esc(summary)}">
+        <line x1="${cx}" y1="${top}" x2="${cx}" y2="${bottom}" class="trend-guide-line" />
+        <circle cx="${cx}" cy="${cySpeed}" r="4.5" class="trend-dot trend-dot-speed" />
+        <circle cx="${cx}" cy="${cyAcc}" r="3.5" class="trend-dot trend-dot-acc" />
+        <rect x="${(Number(cx) - 8).toFixed(1)}" y="${top}" width="16" height="${bottom - top}" fill="transparent" />
+      </g>
+    `;
+  }).join('');
+
   return `<div class="small trend-legend"><span class="trend-speed">速度 ${speed.at(-1)!.toFixed(2)} 字/秒</span>　<span class="trend-acc">正確率 ${(accuracy.at(-1)! * 100).toFixed(1)}%</span>　<span class="muted">破線: EMA（5ラン）</span></div>
     <svg viewBox="0 0 ${W} ${H}" class="trend" role="img" aria-label="速度（左軸・字/秒）と正確率（右軸・%）、5ランの指数移動平均">
       <title>速度と正確率の推移</title>
@@ -74,7 +106,9 @@ function trendChart(report: Report): string {
       <g font-size="11" fill="#d94826"><text x="${W - P + 5}" y="${top + 4}">100%</text><text x="${W - P + 5}" y="${bottom}">${Math.round(accuracyLo * 100)}%</text></g>
       ${series('speed', speed, speedLo, speedHi, '#0f8b6d')}
       ${series('accuracy', accuracy, accuracyLo, 1, '#d94826')}
-    </svg>`;
+      ${interactiveDots}
+    </svg>
+    <div class="trend-inspector small mono muted" data-role="trend-inspector">点にカーソルを合わせると各ランの詳細を表示します</div>`;
 }
 
 function profileNote(report: Report): string {
@@ -92,6 +126,48 @@ function reason(v: Report['vulns'][number]): string {
   if (v.excessMs >= 1) parts.push(`遅延 +${Math.round(v.excessMs)}ms`);
   if (v.missExcess >= 0.001) parts.push(`ミス +${(v.missExcess * 100).toFixed(1)}pt`);
   return parts.join('　') || '—';
+}
+
+function wireReportInteractions(el: HTMLElement): void {
+  if (typeof el.querySelector !== 'function') return;
+
+  const kbTooltip = el.querySelector<HTMLElement>('[data-role="kb-tooltip"]');
+  const kbHost = el.querySelector<HTMLElement>('.kb');
+  if (kbTooltip && kbHost) {
+    const defaultText = kbTooltip.textContent ?? '';
+    const showKey = (e: Event) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-key-detail]');
+      if (!btn?.dataset.keyDetail) return;
+      kbTooltip.textContent = btn.dataset.keyDetail;
+      kbTooltip.classList.add('is-active');
+    };
+    const resetKey = () => {
+      kbTooltip.textContent = defaultText;
+      kbTooltip.classList.remove('is-active');
+    };
+    kbHost.addEventListener('mouseover', showKey);
+    kbHost.addEventListener('focusin', showKey);
+    kbHost.addEventListener('mouseleave', resetKey);
+  }
+
+  const trendInspector = el.querySelector<HTMLElement>('[data-role="trend-inspector"]');
+  const trendSvg = el.querySelector<SVGElement>('.trend');
+  if (trendInspector && trendSvg) {
+    const defaultTrend = trendInspector.textContent ?? '';
+    const showPoint = (e: Event) => {
+      const grp = (e.target as Element | null)?.closest<SVGElement>('[data-trend-detail]');
+      if (!grp?.dataset.trendDetail) return;
+      trendInspector.textContent = grp.dataset.trendDetail;
+      trendInspector.classList.add('is-active');
+    };
+    const resetPoint = () => {
+      trendInspector.textContent = defaultTrend;
+      trendInspector.classList.remove('is-active');
+    };
+    trendSvg.addEventListener('mouseover', showPoint);
+    trendSvg.addEventListener('focusin', showPoint);
+    trendSvg.addEventListener('mouseleave', resetPoint);
+  }
 }
 
 export function renderReport(el: HTMLElement, report: Report, dictName: string, metric: 'latency' | 'miss') {
@@ -124,6 +200,7 @@ export function renderReport(el: HTMLElement, report: Report, dictName: string, 
       <section class="rp-card rp-kb">
         <div class="rp-title"><span>01　キーボードヒートマップ</span><span class="muted small"><button type="button" class="rp-metric-toggle" data-action="toggle-metric"><kbd>H</kbd> ${metric === 'latency' ? '遅さ' : 'ミス率'}</button></span></div>
         <div class="kb">${keyboard(report, metric)}</div>
+        <div class="kb-tooltip-bar small mono muted" data-role="kb-tooltip">キーにカーソルを合わせると遅延・ミス率・担当指の詳細を表示します</div>
         <div class="muted small rp-foot">標準比較　FAST <i class="sw" style="background:${heatColor(0.8)}"></i><i class="sw" style="background:${heatColor(1.0)}"></i><i class="sw" style="background:${heatColor(1.14)}"></i><i class="sw" style="background:${heatColor(1.36)}"></i> SLOW（キーをクリックで特訓・5回未満は灰色）</div>
       </section>
       <section class="rp-card rp-trend">
@@ -143,6 +220,8 @@ export function renderReport(el: HTMLElement, report: Report, dictName: string, 
     </div>
     <div class="rp-footer muted small"><span><kbd>ESC</kbd> 戻る　${PRACTICE_KEYS_HINT}</span><span>記録はこの端末のブラウザだけに保存されます。</span></div>
   `;
+
+  wireReportInteractions(el);
 }
 
 const FINGER_ORDER = [
@@ -155,6 +234,63 @@ const FINGER_ORDER = [
   { id: 'R3', label: '右薬指', hand: 'R', finger: 3 },
   { id: 'R4', label: '右小指', hand: 'R', finger: 4 },
 ] as const;
+
+function renderFingerRadarSvg(
+  stats: readonly { label: string; n: number; avgMs: number; missPct: number }[],
+  maxMs: number,
+): string {
+  const size = 210;
+  const cx = size / 2;
+  const cy = size / 2;
+  const maxR = 68;
+  const count = stats.length;
+
+  const point = (idx: number, ratio: number): [number, number] => {
+    const angle = -Math.PI / 2 + (idx / count) * Math.PI * 2;
+    return [cx + Math.cos(angle) * maxR * ratio, cy + Math.sin(angle) * maxR * ratio];
+  };
+
+  const rings = [0.33, 0.66, 1].map(r => {
+    const pts = Array.from({ length: count }, (_, i) => point(i, r).map(v => v.toFixed(1)).join(',')).join(' ');
+    return `<polygon points="${pts}" class="radar-grid" />`;
+  }).join('');
+
+  const axes = stats.map((s, i) => {
+    const [x2, y2] = point(i, 1);
+    const [lx, ly] = point(i, 1.24);
+    return `
+      <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="radar-axis" />
+      <text x="${lx.toFixed(1)}" y="${(ly + 3).toFixed(1)}" text-anchor="middle" class="radar-label">${esc(s.label)}</text>
+    `;
+  }).join('');
+
+  // Speed score: faster (lower latency) extends further outward
+  const speedPts = stats.map((s, i) => {
+    const ratio = s.n > 0 ? Math.max(0.2, Math.min(1, 1 - (s.avgMs / (maxMs * 1.25)))) : 0.2;
+    return point(i, ratio).map(v => v.toFixed(1)).join(',');
+  }).join(' ');
+
+  // Accuracy score: higher accuracy extends further outward
+  const accPts = stats.map((s, i) => {
+    const ratio = s.n > 0 ? Math.max(0.2, Math.min(1, 1 - s.missPct / 20)) : 0.2;
+    return point(i, ratio).map(v => v.toFixed(1)).join(',');
+  }).join(' ');
+
+  return `
+    <div class="finger-radar-wrap">
+      <svg viewBox="0 0 ${size} ${size}" class="finger-radar" role="img" aria-label="8指の速度・正確率バランスレーダー">
+        ${rings}
+        ${axes}
+        <polygon points="${accPts}" class="radar-poly-acc" />
+        <polygon points="${speedPts}" class="radar-poly-speed" />
+      </svg>
+      <div class="small muted radar-legend">
+        <span><i class="radar-swatch is-speed"></i>速度</span>
+        <span><i class="radar-swatch is-acc"></i>正確率</span>
+      </div>
+    </div>
+  `;
+}
 
 export function renderFingerBalance(report: Report): string {
   const buckets = new Map<string, { latencySum: number; missSum: number; n: number }>();
@@ -224,7 +360,10 @@ export function renderFingerBalance(report: Report): string {
         <span>04　指別バランス分析</span>
         <span class="muted small mono">左手 ${leftAvg}ms vs 右手 ${rightAvg}ms</span>
       </div>
-      <div class="finger-grid">${bars}</div>
+      <div class="finger-balance-layout">
+        <div class="finger-grid">${bars}</div>
+        ${renderFingerRadarSvg(stats, maxMs)}
+      </div>
       <p class="rp-note jp">${tip}</p>
     </section>
   `;
