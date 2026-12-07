@@ -31,7 +31,7 @@ export function renderRankSeal(grade: string, title: string, accent: string, lar
 
 export type HomeMode = 'score' | 'rush' | 'precision' | 'daily';
 export type PrecisionPreset = '15w3l' | '30w3l' | '15w1l';
-export type ViewName = 'home' | 'play' | 'result' | 'drills' | 'analytics';
+export type ViewName = 'home' | 'play' | 'result' | 'drills' | 'analytics' | 'vocab';
 export type ModalId = 'pause-dialog' | 'settings-dialog';
 export type AnalyticsMetric = 'latency' | 'miss';
 
@@ -74,6 +74,7 @@ export interface AppActions {
   navigateHome: () => void;
   navigateDrills: () => void;
   navigateAnalytics: () => void;
+  navigateVocab?: () => void;
   launchRun: (config: ActiveRunConfig) => void;
   startFundamentalsDrill: (drillId: string) => void;
   startWeaknessDrill: (dictId: string, focusLabel?: string) => Promise<void>;
