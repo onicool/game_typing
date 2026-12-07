@@ -6,4 +6,10 @@
   --radius-md: 14px;
   --radius-lg: 20px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Surface texture & ambient lighting tokens (overridden per theme) */
+  --surface-glow: radial-gradient(ellipse 80% 50% at 50% 0%, var(--accent-soft), transparent 70%);
+  --surface-glow-secondary: radial-gradient(ellipse 60% 45% at 88% 100%, transparent, transparent 70%);
+  --surface-grain-opacity: 0.045;
+  --surface-ring-glow: none;
 }
