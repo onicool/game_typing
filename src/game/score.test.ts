@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { Round } from './round';
 import { normalizeReading } from '../engine/romaji';
-import { chapterRank, comboTier, emptyScore, routeRank, routeStars, scoreInput } from './score';
+import {
+  chapterRank, comboLabel, comboMultiplier, comboTier, emptyScore,
+  feverTier, keyScorePoints, routeRank, routeStars, rushTimeExtendMs, scoreInput, wordClearBonus,
+} from './score';
 
 function spell(reading: string, keys: string, initialCombo = 0) {
   const word = { id: 'jp-test:0', reading, display: reading };
@@ -70,5 +73,43 @@ describe('completion ranks and stars', () => {
     expect(chapterRank(true, .94, 3, 5, 0)).toBe('A');
     expect(chapterRank(true, .94, 0, 0, 0)).toBe('A');
     expect(chapterRank(true, .94, 2, 5, 0)).toBe('B');
+  });
+});
+
+describe('KAIDA arcade multipliers, fever and rush time extensions', () => {
+  it('scales multipliers and labels across combo tiers and fever state', () => {
+    expect(comboMultiplier(0, false)).toBe(1);
+    expect(comboMultiplier(15, false)).toBe(1.25);
+    expect(comboMultiplier(30, false)).toBe(1.5);
+    expect(comboMultiplier(60, false)).toBe(2.0);
+    expect(comboMultiplier(100, false)).toBe(2.5);
+    expect(comboMultiplier(100, true)).toBe(3.0);
+
+    expect(comboLabel(5, false)).toBe('');
+    expect(comboLabel(15, false)).toBe('FLOW');
+    expect(comboLabel(30, false)).toBe('RUSH');
+    expect(comboLabel(60, false)).toBe('BLAZE');
+    expect(comboLabel(100, false)).toBe('ZONE');
+    expect(comboLabel(5, true)).toBe('FEVER');
+
+    expect(feverTier(0, false)).toBe(0);
+    expect(feverTier(30, false)).toBe(1);
+    expect(feverTier(60, false)).toBe(2);
+    expect(feverTier(100, false)).toBe(3);
+    expect(feverTier(10, true)).toBe(4);
+  });
+
+  it('awards critical, word clear and rush time extension bonuses cleanly', () => {
+    expect(keyScorePoints(0, false, false)).toBe(12);
+    expect(keyScorePoints(0, true, false)).toBe(22);
+    expect(keyScorePoints(100, true, true)).toBe(66);
+
+    expect(wordClearBonus(4, true, 0, false)).toBe(188);
+    expect(wordClearBonus(4, false, 0, false)).toBe(96);
+
+    expect(rushTimeExtendMs(4, true, null)).toBe(1660);
+    expect(rushTimeExtendMs(20, true, null)).toBe(2800);
+    expect(rushTimeExtendMs(4, false, null)).toBe(400);
+    expect(rushTimeExtendMs(4, true, 30)).toBe(3660);
   });
 });

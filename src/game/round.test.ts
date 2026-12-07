@@ -297,4 +297,77 @@ describe('Round', () => {
     r.input('A', 10);
     expect(r.log[0].intended).toBe('A');
   });
+
+  it('extends rush time cleanly, respects maxRushMs cap, and advances waves', () => {
+    const r = new Round(dict('あいうえお'), {}, {
+      mode: 'rush', durationMs: 30_000, maxRushMs: 32_000, baselines: new Map(), seed: 1,
+    });
+    let t = 0;
+    for (let w = 0; w < 6; w++) {
+      for (const k of r.session.guide) {
+        t += 100;
+        r.input(k, t);
+      }
+    }
+    expect(r.wordsDone).toBe(6);
+    expect(r.wave).toBe(2);
+    expect(r.timeExtendedMs).toBeGreaterThan(0);
+    expect(r.remainingMs(t)).toBeLessThanOrEqual(32_000);
+  });
+
+  it('deducts lives in precision mode and finishes on failure or clear', () => {
+    const failRound = new Round(dict('あいう'), {}, { mode: 'precision', maxLives: 2, wordLimit: 3 });
+    expect(failRound.lives).toBe(2);
+    expect(failRound.input('x', 10).lifeLost).toBe(true);
+    expect(failRound.lives).toBe(1);
+    expect(failRound.finished).toBe(false);
+    expect(failRound.input('x', 20).lifeLost).toBe(true);
+    expect(failRound.finished).toBe(true);
+    expect(failRound.outcome).toBe('failed');
+
+    const clearRound = new Round(dict('あ'), {}, { mode: 'precision', maxLives: 2, wordLimit: 2 });
+    clearRound.input('a', 10);
+    expect(clearRound.finished).toBe(false);
+    clearRound.input('a', 20);
+    expect(clearRound.finished).toBe(true);
+    expect(clearRound.outcome).toBe('cleared');
+  });
+
+  it('completes drills at wordLimit and tracks wordHistory and missedWords', () => {
+    const words = [{ display: '朝', reading: 'あさ' }, { display: '傘', reading: 'かさ' }];
+    let idx = 0;
+    const source = { next: () => ({ word: words[idx++ % 2], id: `d:${idx}`, role: 'ordinary' as const, target: null, prob: 0.5 }) };
+    const r = new Round({ id: 'drill-test', name: 'd', label: 'd', words }, {}, {
+      mode: 'drill', wordLimit: 2, source, baselines: new Map(),
+    });
+    r.input('z', 10); // miss on 朝
+    for (const k of r.session.guide) r.input(k, 100);
+    for (const k of r.session.guide) r.input(k, 200);
+    expect(r.finished).toBe(true);
+    expect(r.outcome).toBe('cleared');
+    const res = r.result();
+    expect(res.wordHistory).toHaveLength(2);
+    expect(res.wordHistory[0].clean).toBe(false);
+    expect(res.wordHistory[1].clean).toBe(true);
+    expect(res.missedWords.map(w => w.display)).toEqual(['朝']);
+  });
+
+  it('activates fever gauge and decays it smoothly over ticks', () => {
+    const r = new Round(dict('あいうえおかきくけこ'), {}, { baselines: new Map() });
+    let t = 0;
+    for (let i = 0; i < 60 && !r.feverActive; i++) {
+      const k = r.session.guide[r.session.typed.length];
+      t += 80;
+      r.input(k, t);
+    }
+    expect(r.feverActive).toBe(true);
+    expect(r.feverGauge).toBe(100);
+    r.tick(t + 1000, 1);
+    expect(r.feverGauge).toBeLessThan(100);
+    expect(r.feverActive).toBe(true);
+    r.tick(t + 20000, 15);
+    expect(r.feverGauge).toBe(0);
+    expect(r.feverActive).toBe(false);
+  });
 });
+

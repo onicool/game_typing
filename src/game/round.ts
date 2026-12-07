@@ -2,19 +2,41 @@ import { TypingSession, normalizeReading } from '../engine/romaji';
 import type { Dictionary, Word } from '../content/words';
 import { BenchmarkSource, targetsInWord, type Pick } from '../stats/select';
 import { loadBaselines, type Baselines } from '../stats/baselines';
+import { evaluateRank } from './rank';
+import { COMBO_MILESTONES, keyScorePoints, rushTimeExtendMs, wordClearBonus } from './score';
 
 export interface WordSource { next(): Pick }
+export type RoundMode = 'benchmark' | 'patch' | 'passage' | 'journey' | 'rush' | 'precision' | 'drill';
+
 export interface RoundOptions {
-  mode?: 'benchmark' | 'patch' | 'passage' | 'journey';
-  /** Finite, untimed route. Only used by journey mode. */
+  mode?: RoundMode;
+  /** Finite word target for journey / precision / drill. */
   wordLimit?: number;
+  /** Time budget in ms for timed modes (benchmark / patch / rush). */
+  durationMs?: number;
+  /** Maximum remaining clock cap in rush mode (default 45s). */
+  maxRushMs?: number;
+  /** Lives for precision mode (default 3; 1 for sudden death). */
+  maxLives?: number;
   source?: WordSource;
   baselines?: Baselines;
   seed?: number;
 }
 
 export const ROUND_MS = 60_000;
+export const RUSH_INITIAL_MS = 30_000;
+export const RUSH_MAX_MS = 45_000;
 export const LAYERS_PER_FIREWALL = 5;
+
+export interface WordRecord {
+  word: Word;
+  kana: number;
+  keys: number;
+  misses: number;
+  elapsedMs: number;
+  clean: boolean;
+  target: string | null;
+}
 
 export interface KeyLog {
   t: number;
@@ -45,22 +67,43 @@ export interface KeyOutcome {
   wordDone: boolean;
   firewallDone: boolean;
   stageChanged: boolean;
+  wordClean: boolean;
+  pointsDelta: number;
+  timeExtendMs: number;
+  comboMilestone: number | null;
+  feverActivated: boolean;
+  lifeLost: boolean;
+  completedWord: WordRecord | null;
 }
 
 export interface RoundResult {
   kanaPerSec: number;
+  keysPerSec: number;
   keysPerMin: number;
   accuracy: number;
   misses: number;
   maxChain: number;
   layers: number;
   firewalls: number;
+  score: number;
+  cleanWords: number;
+  wordsDone: number;
+  criticals: number;
+  wave: number;
+  timeExtendedMs: number;
+  rating: number;
+  grade: string;
+  title: string;
+  outcome: 'playing' | 'finished' | 'cleared' | 'failed';
+  wordHistory: WordRecord[];
+  missedWords: Word[];
   slowBigram: { pair: string; excessMs: number; count: number } | null;
   missedKey: { key: string; count: number } | null;
 }
 
-/** Usable transition interval: finite and positive (log() of 0 would poison the stats). */
 const isTiming = (dt: number) => Number.isFinite(dt) && dt > 0;
+const isUntimedMode = (mode: RoundMode) =>
+  mode === 'passage' || mode === 'journey' || mode === 'precision' || mode === 'drill';
 
 const median = (xs: number[]) => {
   if (!xs.length) return NaN;
@@ -70,8 +113,11 @@ const median = (xs: number[]) => {
 };
 
 export class Round {
-  readonly mode: 'benchmark' | 'patch' | 'passage' | 'journey';
+  readonly mode: RoundMode;
   readonly wordLimit: number;
+  readonly durationMs: number;
+  readonly maxRushMs: number;
+  readonly maxLives: number;
   readonly seed: number;
   readonly log: KeyLog[] = [];
   startT: number | null = null;
@@ -86,18 +132,29 @@ export class Round {
   maxChain = 0;
   stage = 0;
   trace = 0;
-  layer = 0; // layers broken on the current firewall
+  layer = 0;
   layersTotal = 0;
   firewalls = 0;
   wordsDone = 0;
-  kanaDone = 0; // completed words only
+  kanaDone = 0;
   misses = 0;
   correct = 0;
+
+  score = 0;
+  cleanWords = 0;
+  criticals = 0;
+  feverGauge = 0;
+  feverActive = false;
+  lives: number;
+  wave = 1;
+  timeExtendedMs = 0;
+  rushBonusMs = 0;
+  outcome: 'playing' | 'finished' | 'cleared' | 'failed' = 'playing';
+  readonly wordHistory: WordRecord[] = [];
 
   private readonly source: WordSource;
   private readonly baselines: Baselines;
   private pick: Pick;
-  /** Provenance of the word being typed (role/target), for display. */
   get currentPick(): Pick { return this.pick; }
   private nextPick: Pick;
   private followingPick: Pick;
@@ -109,25 +166,35 @@ export class Round {
   private lastKey: string | null = null;
   private missedSinceAccept = false;
   private wordStartPending = true;
-  private intervals: number[] = []; // recent within-word intervals (ms)
+  private intervals: number[] = [];
   private bigramMean = new Map<string, { n: number; logSum: number }>();
   private keysSinceStageUp = 0;
   private recentCorrect: boolean[] = [];
   private pendingMisses = 0;
-  /** Misses attributed to the key the player eventually typed at that position. */
   private missByKey = new Map<string, number>();
   private pendingMissLogs: KeyLog[] = [];
   private belowTarget = 0;
-  /** Fastest settled median this round: a reference that does not drift with a slowdown. */
   private bestMedian = Infinity;
   private readonly foldCase: boolean;
 
+  private wordKeys = 0;
+  private wordMisses = 0;
+  private wordStartElapsed = 0;
+  private idleSec = 0;
+
   constructor(dict: Dictionary, private prefs: Record<string, string>, opts: RoundOptions = {}) {
     this.mode = opts.mode ?? 'benchmark';
-    this.wordLimit = this.mode === 'journey' ? (opts.wordLimit ?? 5) : Infinity;
-    if (this.mode === 'journey' && (!Number.isInteger(this.wordLimit) || this.wordLimit < 1)) {
-      throw new Error('Journey needs a positive finite word limit');
+    const finiteLimit = this.mode === 'journey' || this.mode === 'precision' || this.mode === 'drill';
+    const defaultLimit = this.mode === 'journey' ? 5 : 20;
+    this.wordLimit = finiteLimit ? (opts.wordLimit ?? defaultLimit) : Infinity;
+    if (finiteLimit && (!Number.isInteger(this.wordLimit) || this.wordLimit < 1)) {
+      throw new Error(`${this.mode} needs a positive finite word limit`);
     }
+    this.durationMs = opts.durationMs ?? (this.mode === 'rush' ? RUSH_INITIAL_MS : ROUND_MS);
+    this.maxRushMs = opts.maxRushMs ?? RUSH_MAX_MS;
+    this.maxLives = this.mode === 'precision' ? Math.max(1, Math.floor(opts.maxLives ?? 3)) : Infinity;
+    this.lives = this.maxLives;
+
     const sourceSeed = opts.source && 'seed' in opts.source && typeof opts.source.seed === 'number' ? opts.source.seed : undefined;
     this.seed = (opts.seed ?? sourceSeed ?? Math.floor(Math.random() * 2 ** 32)) >>> 0;
     this.source = opts.source ?? new BenchmarkSource(dict, this.seed);
@@ -167,26 +234,39 @@ export class Round {
     return Math.max(0, (this.endT ?? this.pausedAt ?? now) - this.startT - this.pausedMs);
   }
 
+  private totalBudgetMs(): number {
+    return this.durationMs + this.rushBonusMs;
+  }
+
   private checkDeadline(now: number): void {
-    if (this.mode === 'passage' || this.mode === 'journey') return;
-    if (!this.paused && this.started && !this.finished && this.elapsedMs(now) >= ROUND_MS) {
-      this.endT = this.startT! + this.pausedMs + ROUND_MS;
+    if (isUntimedMode(this.mode)) return;
+    const budget = this.totalBudgetMs();
+    if (!this.paused && this.started && !this.finished && this.elapsedMs(now) >= budget) {
+      this.endT = this.startT! + this.pausedMs + budget;
+      this.outcome = 'finished';
     }
   }
 
   remainingMs(now: number) {
-    if (this.mode === 'passage' || this.mode === 'journey') return Infinity;
-    return Math.max(0, ROUND_MS - this.elapsedMs(now));
+    if (isUntimedMode(this.mode)) return Infinity;
+    return Math.max(0, this.totalBudgetMs() - this.elapsedMs(now));
   }
 
-  /** Explicit practice finish also preserves the frozen clock while paused. */
-  finish(t: number): void {
-    if (!this.finished && (this.mode === 'patch' || ((this.mode === 'passage' || this.mode === 'journey') && this.started))) this.endT = this.pausedAt ?? t;
+  /** Explicit finish; pass force=true when ending an active timed mode via pause menu. */
+  finish(t: number, force = false): void {
+    if (this.finished) return;
+    const allowedDefault = this.mode === 'patch' || (isUntimedMode(this.mode) && this.started);
+    if (allowedDefault || (force && this.started)) {
+      this.endT = this.pausedAt ?? t;
+      this.outcome = 'finished';
+    }
   }
 
   accuracy(): number { return this.correct + this.misses ? this.correct / (this.correct + this.misses) : 1; }
 
-  totalKana() { return this.kanaDone + ((this.mode === 'passage' || this.mode === 'journey') && this.session.complete ? 0 : this.session.kanaDone); }
+  totalKana() {
+    return this.kanaDone + (isUntimedMode(this.mode) && this.session.complete ? 0 : this.session.kanaDone);
+  }
 
   /** Integrity of the current firewall, 1 = intact. */
   integrity() {
@@ -199,17 +279,38 @@ export class Round {
     if (this.paused || this.finished) return;
     this.trace = Math.max(0, this.trace - dt * 1.5);
     this.checkDeadline(now);
+    if (!this.started || this.finished) return;
+
+    if (this.feverActive) {
+      this.feverGauge = Math.max(0, this.feverGauge - dt * 8.5);
+      if (this.feverGauge === 0) this.feverActive = false;
+    } else {
+      this.idleSec += dt;
+      if (this.idleSec > 1.5 && this.feverGauge > 0) {
+        this.feverGauge = Math.max(0, this.feverGauge - dt * 4);
+      }
+    }
   }
 
   input(rawKey: string, t: number, code = ''): KeyOutcome {
-    const out: KeyOutcome = { late: false, accepted: false, critical: false, criticalGainMs: 0, wordDone: false, firewallDone: false, stageChanged: false };
+    const out: KeyOutcome = {
+      late: false, accepted: false, critical: false, criticalGainMs: 0,
+      wordDone: false, firewallDone: false, stageChanged: false,
+      wordClean: false, pointsDelta: 0, timeExtendMs: 0, comboMilestone: null,
+      feverActivated: false, lifeLost: false, completedWord: null,
+    };
     this.checkDeadline(t);
     if (this.finished) {
       out.late = true;
       return out;
     }
     if (this.paused) return out;
-    if (this.startT === null) this.startT = t;
+    if (this.startT === null) {
+      this.startT = t;
+      this.wordStartElapsed = 0;
+    }
+    this.idleSec = 0;
+
     const key = this.foldCase ? rawKey.toLowerCase() : rawKey;
     const res = this.session.input(rawKey);
     const dt = this.lastAcceptT === null || this.afterPausePending ? NaN : t - this.lastAcceptT;
@@ -225,16 +326,27 @@ export class Round {
 
     if (!res.accepted) {
       this.misses++;
+      this.wordMisses++;
       this.chain = 0;
       this.missedSinceAccept = true;
       this.pendingMisses++;
       this.pendingMissLogs.push(entry);
       this.trace = Math.min(100, this.trace + 6);
+      this.feverGauge = Math.max(0, this.feverGauge - (this.feverActive ? 4 : 8));
+      if (this.feverGauge === 0) this.feverActive = false;
       if (this.stage > 0) {
         this.stage--;
         out.stageChanged = true;
       }
       this.keysSinceStageUp = 0;
+      if (this.mode === 'precision') {
+        this.lives = Math.max(0, this.lives - 1);
+        out.lifeLost = true;
+        if (this.lives === 0) {
+          this.endT = t;
+          this.outcome = 'failed';
+        }
+      }
       return out;
     }
 
@@ -246,19 +358,26 @@ export class Round {
       this.pendingMisses = 0;
     }
     this.correct++;
+    this.wordKeys++;
     this.chain++;
     this.maxChain = Math.max(this.maxChain, this.chain);
 
-    // timing features: only clean within-word transitions
+    for (const m of COMBO_MILESTONES) {
+      if (this.chain === m) {
+        out.comboMilestone = m;
+        break;
+      }
+    }
+
     const clean = !this.wordStartPending && !this.missedSinceAccept && !this.afterPausePending && isTiming(dt);
     if (clean) {
-      // critical = clearly faster than this transition's own baseline
       const base = this.baseline(this.lastKey!, key);
       const personal = this.baselines.get(`${this.lastKey}${key}`);
       const ready = personal ? personal.n >= 8 : this.intervals.length >= 10;
       if (ready && Number.isFinite(base) && dt < base * (personal ? 0.7 : 0.68)) {
         out.critical = true;
         out.criticalGainMs = base - dt;
+        this.criticals++;
       }
       this.intervals.push(dt);
       if (this.intervals.length > 40) this.intervals.shift();
@@ -271,6 +390,20 @@ export class Round {
       out.stageChanged = this.updateStage();
     }
 
+    if (!this.feverActive) {
+      this.feverGauge = Math.min(100, this.feverGauge + (out.critical ? 4.0 : 2.2));
+      if (this.feverGauge >= 100) {
+        this.feverActive = true;
+        out.feverActivated = true;
+      }
+    } else if (out.critical) {
+      this.feverGauge = Math.min(100, this.feverGauge + 0.8);
+    }
+
+    const keyPts = keyScorePoints(this.chain, out.critical, this.feverActive);
+    this.score += keyPts;
+    out.pointsDelta += keyPts;
+
     this.lastAcceptT = t;
     this.lastKey = key;
     this.missedSinceAccept = false;
@@ -279,8 +412,39 @@ export class Round {
 
     if (res.completed) {
       out.wordDone = true;
+      const wordKana = normalizeReading(this.word.reading).length;
+      const wordClean = this.wordMisses === 0;
+      out.wordClean = wordClean;
+      if (wordClean) this.cleanWords++;
+
+      const currentElapsed = this.elapsedMs(t);
+      const wordElapsed = Math.max(0, currentElapsed - this.wordStartElapsed);
+      const record: WordRecord = {
+        word: this.word,
+        kana: wordKana,
+        keys: this.wordKeys,
+        misses: this.wordMisses,
+        elapsedMs: wordElapsed,
+        clean: wordClean,
+        target: this.pick.target,
+      };
+      this.wordHistory.push(record);
+      out.completedWord = record;
+
+      const wordPts = wordClearBonus(wordKana, wordClean, this.chain, this.feverActive);
+      this.score += wordPts;
+      out.pointsDelta += wordPts;
+
+      if (!this.feverActive && wordClean) {
+        this.feverGauge = Math.min(100, this.feverGauge + 5);
+        if (this.feverGauge >= 100) {
+          this.feverActive = true;
+          out.feverActivated = true;
+        }
+      }
+
       this.wordsDone++;
-      this.kanaDone += normalizeReading(this.word.reading).length;
+      this.kanaDone += wordKana;
       for (const u of this.session.committed) this.prefs[u.kana] = u.romaji;
       this.layer++;
       this.layersTotal++;
@@ -289,10 +453,28 @@ export class Round {
         this.firewalls++;
         out.firewallDone = true;
       }
-      if (this.mode === 'passage' || (this.mode === 'journey' && this.wordsDone >= this.wordLimit)) { this.endT = t; return out; }
+
+      if (this.mode === 'rush') {
+        const rawExtend = rushTimeExtendMs(wordKana, wordClean, out.comboMilestone);
+        const remBefore = Math.max(0, this.totalBudgetMs() - currentElapsed);
+        const extend = Math.max(0, Math.min(rawExtend, this.maxRushMs - remBefore));
+        this.rushBonusMs += extend;
+        this.timeExtendedMs += extend;
+        out.timeExtendMs = extend;
+        this.wave = 1 + Math.floor(this.wordsDone / 5);
+      }
+
+      this.wordKeys = 0;
+      this.wordMisses = 0;
+      this.wordStartElapsed = currentElapsed;
+
+      if (this.mode === 'passage' || (!isFinite(this.wordLimit) ? false : this.wordsDone >= this.wordLimit)) {
+        this.endT = t;
+        this.outcome = 'cleared';
+        return out;
+      }
+
       this.pick = this.nextPick;
-      // Keep the promised word order. Learning a spelling can invalidate a
-      // buffered target, but must not swap a word the player already previewed.
       if (this.pick.target && !targetsInWord(this.pick.word.reading, this.prefs).includes(this.pick.target)) {
         this.pick = { ...this.pick, role: this.pick.role === 'probe' ? 'probe' : 'ordinary', target: null };
       }
@@ -303,12 +485,11 @@ export class Round {
       this.followingWord = this.followingPick.word;
       this.session = new TypingSession(this.word.reading, { prefs: this.prefs });
       this.wordStartPending = true;
-      this.lastKey = null; // No cross-word transitions, even for downstream legacy consumers.
+      this.lastKey = null;
     }
     return out;
   }
 
-  /** Frozen personal baseline, falling back to round-local estimates only for missing pairs. */
   private baseline(prev: string, key: string) {
     const personal = this.baselines.get(`${prev}${key}`);
     if (personal) return Math.exp(personal.meanLog);
@@ -317,11 +498,6 @@ export class Round {
     return median(this.intervals);
   }
 
-  /**
-   * Overclock: rewards a steady personal tempo. Measures the spread of
-   * log-residuals against each transition's own baseline (not raw intervals),
-   * gated by accuracy and by not being slower than usual.
-   */
   private updateStage(): boolean {
     this.keysSinceStageUp++;
     const n = 16;
@@ -347,7 +523,6 @@ export class Round {
       this.keysSinceStageUp = 0;
       return true;
     }
-    // sustained loss of rhythm steps down one stage at a time
     if (this.belowTarget >= 6) {
       this.stage--;
       this.belowTarget = 0;
@@ -358,7 +533,8 @@ export class Round {
 
   result(): RoundResult {
     const duration = this.elapsedMs(performance.now());
-    const elapsed = (this.mode === 'passage' || this.mode === 'journey' ? duration : Math.min(ROUND_MS, duration)) / 1000 || 1;
+    const budget = this.totalBudgetMs();
+    const elapsed = (isUntimedMode(this.mode) ? duration : Math.min(budget, duration)) / 1000 || 1;
     const clean = this.log.filter((e) => e.correct && !e.wordStart && !e.afterMiss && !e.afterPause && isTiming(e.dt) && e.dt < 2000);
     const overall = median(clean.map((e) => e.dt));
     const groups = new Map<string, number[]>();
@@ -380,14 +556,43 @@ export class Round {
     let missedKey: RoundResult['missedKey'] = null;
     for (const [key, count] of this.missByKey) if (count >= 3 && (!missedKey || count > missedKey.count)) missedKey = { key, count };
 
+    const keysPerSec = this.correct / elapsed;
+    const accuracy = this.accuracy();
+    const rank = evaluateRank(keysPerSec, accuracy);
+
+    const seenMissed = new Set<string>();
+    const missedWords: Word[] = [];
+    for (const rec of this.wordHistory) {
+      if (rec.misses > 0 && !seenMissed.has(rec.word.display)) {
+        seenMissed.add(rec.word.display);
+        missedWords.push(rec.word);
+      }
+    }
+    if (this.wordMisses > 0 && !this.session.complete && !seenMissed.has(this.word.display)) {
+      missedWords.push(this.word);
+    }
+
     return {
       kanaPerSec: this.totalKana() / elapsed,
-      keysPerMin: (this.correct / elapsed) * 60,
-      accuracy: this.accuracy(),
+      keysPerSec,
+      keysPerMin: keysPerSec * 60,
+      accuracy,
       misses: this.misses,
       maxChain: this.maxChain,
       layers: this.layersTotal,
       firewalls: this.firewalls,
+      score: this.score,
+      cleanWords: this.cleanWords,
+      wordsDone: this.wordsDone,
+      criticals: this.criticals,
+      wave: this.wave,
+      timeExtendedMs: this.timeExtendedMs,
+      rating: rank.rating,
+      grade: rank.grade,
+      title: rank.title,
+      outcome: this.outcome,
+      wordHistory: [...this.wordHistory],
+      missedWords,
       slowBigram: slow,
       missedKey,
     };

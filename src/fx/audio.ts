@@ -1,8 +1,10 @@
-/** Short operation and battle effects only. Ordinary BGM lives in music.ts. */
+/** Tactile Web Audio synthesizer for KAIDA typing SFX. */
 
-const DEFAULT_VOLUME = 0.7;
-const MASTER_GAIN = 0.55 / DEFAULT_VOLUME;
+export type SoundProfile = 'tactile' | 'crystal' | 'typewriter' | 'minimal';
 
+const DEFAULT_VOLUME = 0.75;
+const MASTER_GAIN = 0.62 / DEFAULT_VOLUME;
+const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
 
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -11,17 +13,16 @@ export class Audio {
   private noise!: AudioBuffer;
   private _enabled = true;
   private _volume = DEFAULT_VOLUME;
+  private _profile: SoundProfile = 'tactile';
   private failed = false;
   private resuming: AudioContext | null = null;
-  private lastCombatSoundAt = -Infinity;
+  private lastHitAt = -Infinity;
   onAvailabilityChange?: () => void;
 
   get unavailable(): boolean { return this.failed; }
 
   get enabled(): boolean { return this._enabled; }
   set enabled(enabled: boolean) {
-    // A deliberate off → on gesture retries; typing must never retry a failed
-    // device on every key or change the user's saved sound preference.
     if (enabled && !this._enabled && this.failed) {
       this.failed = false;
       this._enabled = enabled;
@@ -37,21 +38,10 @@ export class Audio {
     this.play(() => this.rampMaster());
   }
 
-  private rampMaster() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    const gain = this.master.gain;
-    // Hold the instantaneous gain when another change interrupts a ramp.
-    if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(t);
-    else {
-      const current = gain.value;
-      gain.cancelScheduledValues(t);
-      gain.setValueAtTime(current, t);
-    }
-    gain.linearRampToValueAtTime(this._enabled ? this._volume * MASTER_GAIN : 0, t + 0.03);
-  }
+  get profile(): SoundProfile { return this._profile; }
+  set profile(p: SoundProfile) { this._profile = p; }
 
-  /** Must be called from a user gesture (first keydown). */
+  /** Must be called from a user gesture (click or keydown). */
   ensure() {
     if (!this.enabled || this.volume === 0 || this.failed) return;
     try {
@@ -69,6 +59,19 @@ export class Audio {
     }
   }
 
+  private rampMaster() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const gain = this.master.gain;
+    if (typeof gain.cancelAndHoldAtTime === 'function') gain.cancelAndHoldAtTime(t);
+    else {
+      const current = gain.value;
+      gain.cancelScheduledValues(t);
+      gain.setValueAtTime(current, t);
+    }
+    gain.linearRampToValueAtTime(this._enabled ? this._volume * MASTER_GAIN : 0, t + 0.03);
+  }
+
   private initialize() {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     try {
@@ -81,28 +84,26 @@ export class Audio {
       this.master.gain.value = this._enabled ? this._volume * MASTER_GAIN : 0;
       this.master.connect(comp);
 
-      // feedback delay for a little neon space
       const delay = ctx.createDelay(1);
-      delay.delayTime.value = 0.19;
+      delay.delayTime.value = 0.16;
       const fb = ctx.createGain();
-      fb.gain.value = 0.32;
+      fb.gain.value = 0.24;
       const tone = ctx.createBiquadFilter();
       tone.type = 'lowpass';
       tone.frequency.value = 2600;
       this.delaySend = ctx.createGain();
-      this.delaySend.gain.value = 0.22;
+      this.delaySend.gain.value = 0.2;
       this.delaySend.connect(delay);
       delay.connect(tone);
       tone.connect(fb);
       fb.connect(delay);
       tone.connect(this.master);
 
-      const len = ctx.sampleRate * 1;
+      const len = Math.max(8, Math.floor(ctx.sampleRate * 0.5));
       this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      // Publish only a complete graph. A failed allocation cannot leave a half
-      // initialised context behind for volume changes or the next key.
+
       this.ctx = ctx;
     } catch (error) {
       this.close(ctx);
@@ -111,11 +112,11 @@ export class Audio {
   }
 
   private close(ctx: AudioContext) {
-    try { void ctx.close().catch(() => {}); } catch { /* already unavailable */ }
+    try { void ctx.close().catch(() => {}); } catch { /* already closed */ }
   }
 
   private fail(ctx: AudioContext | null) {
-    if (ctx && ctx !== this.ctx) return; // Ignore an obsolete resume rejection.
+    if (ctx && ctx !== this.ctx) return;
     this.ctx = null;
     this.resuming = null;
     if (ctx) this.close(ctx);
@@ -130,108 +131,146 @@ export class Audio {
     try { effect(); } catch { this.fail(ctx); }
   }
 
-  /** A fixed, brief key confirmation; speed and combo do not compose music. */
-  key(_stage: number, _critical: boolean, _comboTier = 0) {
+  private live(): AudioContext | null {
+    return this.enabled && this.volume > 0 && this.ctx?.state === 'running' ? this.ctx : null;
+  }
+
+  keyHit(combo = 0, critical = false, fever = false) {
     this.play(() => {
       const ctx = this.live();
-      if (ctx) this.voice(ctx.currentTime, 'sine', 880, 0.035, 0.035, 3000);
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      if (t - this.lastHitAt < 0.014 && !critical) return;
+      this.lastHitAt = t;
+      const jitter = 0.97 + Math.random() * 0.06;
+
+      if (this._profile === 'tactile') {
+        this.noiseBurst(t, 0.016, 2350 * jitter, 0.13, 'bandpass', 1400);
+        this.sweepVoice(t, 'sine', 190 * jitter, 108, 0.038, 0.10, 1800);
+        if (combo >= 15 || fever) {
+          const note = PENTA[combo % PENTA.length] * (fever ? 1.5 : 1);
+          this.voice(t, 'sine', note, 0.045, fever ? 0.032 : 0.02, 4800, fever);
+        }
+        if (critical) {
+          this.voice(t, 'triangle', 1318.51, 0.06, 0.045, 6500, true);
+        }
+      } else if (this._profile === 'crystal') {
+        const idx = combo % PENTA.length;
+        const freq = PENTA[idx] * (critical || fever ? 1.5 : 1);
+        this.voice(t, 'sine', freq, 0.085, 0.075, 5500, true);
+        this.voice(t, 'triangle', freq * 2, 0.045, 0.018, 7000, false);
+      } else if (this._profile === 'typewriter') {
+        this.noiseBurst(t, 0.02, 4100 * jitter, 0.16, 'bandpass', 2100);
+        this.sweepVoice(t, 'triangle', 980 * jitter, 520, 0.028, 0.075, 6000);
+        if (critical) this.voice(t, 'sine', 1567.98, 0.05, 0.04, 7000, false);
+      } else {
+        this.sweepVoice(t, 'sine', 640 * jitter, 420, 0.022, 0.055, 2200);
+      }
     });
   }
 
-  /** Short weapon/contact cues. A same-frame key burst never queues audio. */
-  combatKey(action: 'attack' | 'defend', character: 'elna' | 'towa', variant: number, combo: boolean) {
+  wordClear(clean: boolean, fever = false) {
     this.play(() => {
-      const ctx = this.live(); if (!ctx) return;
+      const ctx = this.live();
+      if (!ctx) return;
       const t = ctx.currentTime;
-      if (t - this.lastCombatSoundAt < .018 && !combo) return;
-      this.lastCombatSoundAt = t;
-      const guarding = action === 'defend', spear = character === 'elna';
-      this.noiseBurst(t, guarding ? .035 : .045, guarding ? 4200 : spear ? 2200 : 1100,
-        combo ? .055 : .035, 'bandpass', guarding ? 1700 : spear ? 700 : 250);
-      this.voice(t, guarding || !spear ? 'sine' : 'triangle', guarding ? 1200 : (spear ? 420 : 210) + variant * 35,
-        combo ? .09 : .045, combo ? .045 : .028, 5000);
+      if (this._profile === 'typewriter') {
+        this.voice(t, 'sine', 1760, 0.14, 0.06, 7000, true);
+        if (clean) this.voice(t + 0.035, 'sine', 2637.02, 0.16, 0.04, 8000, true);
+        return;
+      }
+      if (clean) {
+        this.voice(t, 'sine', 587.33, 0.11, 0.055, 5500, true);
+        this.voice(t + 0.04, 'sine', 880, 0.14, 0.055, 6500, true);
+        if (fever) this.voice(t + 0.08, 'triangle', 1174.66, 0.16, 0.04, 7500, true);
+      } else {
+        this.voice(t, 'sine', 440, 0.09, 0.042, 4200, false);
+        this.voice(t + 0.035, 'sine', 554.37, 0.10, 0.038, 4800, false);
+      }
     });
   }
 
   miss() {
-    this.play(() => this.synthMiss());
-  }
-
-  comboBreak() {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
-      const t = ctx.currentTime, tone = ctx.createOscillator(), gain = ctx.createGain();
-      tone.type = 'sine'; tone.frequency.setValueAtTime(440, t);
-      tone.frequency.exponentialRampToValueAtTime(220, t + .12);
-      gain.gain.setValueAtTime(.06, t); gain.gain.exponentialRampToValueAtTime(.001, t + .14);
-      tone.connect(gain); gain.connect(this.master); tone.start(t); tone.stop(t + .16);
-    });
-  }
-
-  /** Theatrical enemy cues; optional and independent of BGM playback. */
-  combatCue(kind: 'windup' | 'guard' | 'impact') {
-    this.play(() => {
-      const ctx = this.live();
-      if (!ctx) return;
-      const t = ctx.currentTime, tone = ctx.createOscillator(), gain = ctx.createGain();
-      tone.type = 'sine';
-      tone.frequency.setValueAtTime(kind === 'windup' ? 220 : kind === 'guard' ? 660 : 140, t);
-      gain.gain.setValueAtTime(.045, t);
-      gain.gain.exponentialRampToValueAtTime(.001, t + .16);
-      tone.connect(gain); gain.connect(this.master); tone.start(t); tone.stop(t + .18);
-    });
-  }
-
-  battleCue(kind: 'windup' | 'parry' | 'crack' | 'special' | 'victory') {
-    this.play(() => {
-      const ctx = this.live(); if (!ctx) return;
       const t = ctx.currentTime;
-      const notes = { windup: [220], parry: [660, 880], crack: [140, 92], special: [660, 990, 1320], victory: [523.25, 659.25, 783.99] }[kind];
-      notes.forEach((freq, i) => this.voice(t + i * .045, 'sine', freq, kind === 'victory' ? .5 : .2, .045, 8000));
+      this.noiseBurst(t, 0.045, 520, 0.11, 'lowpass', 240);
+      this.sweepVoice(t, 'triangle', 105, 62, 0.08, 0.10, 800);
     });
   }
 
-  private synthMiss() {
-    const ctx = this.live();
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    this.noiseBurst(t, 0.07, 700, 0.22, 'bandpass');
-    const o = ctx.createOscillator();
-    o.type = 'square';
-    o.frequency.setValueAtTime(92, t);
-    o.frequency.linearRampToValueAtTime(70, t + 0.08);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.09, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-    o.connect(g).connect(this.master);
-    o.start(t);
-    o.stop(t + 0.1);
-  }
-
-  /** Brief word-completion cue, independent of music and typing speed. */
-  word(_stage: number) {
+  comboMilestone(tier: number) {
     this.play(() => {
       const ctx = this.live();
-      if (ctx) this.voice(ctx.currentTime, 'sine', 660, 0.08, 0.045, 3000);
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const root = tier >= 3 ? 659.25 : tier >= 2 ? 587.33 : 523.25;
+      [root, root * 1.25, root * 1.5].forEach((f, i) => {
+        this.voice(t + i * 0.042, 'sine', f, 0.16, 0.05, 7000, true);
+      });
     });
   }
 
-  /** Whole firewall destroyed. */
-  breach() {
-    this.play(() => this.synthBreach());
+  feverStart() {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      [523.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+        this.voice(t + i * 0.03, 'triangle', f, 0.28, 0.052, 7500, true);
+      });
+    });
   }
 
-  private synthBreach() {
-    const ctx = this.live();
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    this.thump(t, 0.5);
-    this.noiseBurst(t, 0.6, 4400 + Math.random() * 1200, 0.175, 'lowpass', 250 + Math.random() * 150);
+  timeExtend() {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      this.voice(t, 'sine', 659.25, 0.09, 0.05, 6000, true);
+      this.voice(t + 0.045, 'sine', 987.77, 0.13, 0.055, 7000, true);
+    });
   }
 
-  private live(): AudioContext | null {
-    return this.enabled && this.volume > 0 && this.ctx?.state === 'running' ? this.ctx : null;
+  countdown(step: 3 | 2 | 1 | 0) {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      if (step === 0) {
+        [523.25, 659.25, 783.99].forEach((f, i) => this.voice(t + i * 0.025, 'sine', f, 0.2, 0.06, 6500, true));
+      } else {
+        this.sweepVoice(t, 'sine', 680, 520, 0.055, 0.07, 3000);
+      }
+    });
+  }
+
+  finish(isNewRecord: boolean) {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const notes = isNewRecord ? [523.25, 659.25, 783.99, 1046.5] : [440, 554.37, 659.25];
+      notes.forEach((f, i) => {
+        this.voice(t + i * 0.055, 'sine', f, 0.28, 0.055, 7000, true);
+      });
+    });
+  }
+
+  preview() {
+    this.ensure();
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const prev = this.lastHitAt;
+      this.lastHitAt = -Infinity;
+      this.keyHit(12, false, false);
+      setTimeout(() => this.keyHit(16, true, false), 90);
+      setTimeout(() => this.wordClear(true, false), 190);
+      if (t < prev) this.lastHitAt = prev;
+    });
   }
 
   private voice(t: number, type: OscillatorType, freq: number, dur: number, vol: number, cutoff: number, send = false) {
@@ -244,26 +283,29 @@ export class Audio {
     f.frequency.value = cutoff;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.005);
+    g.gain.linearRampToValueAtTime(vol, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(f).connect(g).connect(this.master);
     if (send) g.connect(this.delaySend);
     o.start(t);
-    o.stop(t + dur + 0.05);
+    o.stop(t + dur + 0.03);
   }
 
-  private thump(t: number, vol: number) {
+  private sweepVoice(t: number, type: OscillatorType, startFreq: number, endFreq: number, dur: number, vol: number, cutoff: number) {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(140, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + 0.25);
+    o.type = type;
+    o.frequency.setValueAtTime(startFreq, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = cutoff;
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-    o.connect(g).connect(this.master);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(f).connect(g).connect(this.master);
     o.start(t);
-    o.stop(t + 0.4);
+    o.stop(t + dur + 0.02);
   }
 
   private noiseBurst(t: number, dur: number, freq: number, vol: number, type: BiquadFilterType, sweepTo?: number) {
@@ -278,7 +320,7 @@ export class Audio {
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f).connect(g).connect(this.master);
-    src.start(t, Math.random() * 0.5);
+    src.start(t, Math.random() * 0.25);
     src.stop(t + dur + 0.02);
   }
 }
