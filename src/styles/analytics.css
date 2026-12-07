@@ -274,3 +274,111 @@
 @media (max-width: 640px) {
   .finger-grid { grid-template-columns: repeat(4, 1fr); }
 }
+
+/* ---- T10 Analytics: Heatmap Tooltip, Interactive Trend & Finger Radar - */
+
+.kb-tooltip-bar,
+.trend-inspector {
+  margin-top: 0.55rem;
+  padding: 0.38rem 0.65rem;
+  border-radius: 7px;
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.kb-tooltip-bar.is-active,
+.trend-inspector.is-active {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.trend-hit-group {
+  cursor: pointer;
+  outline: none;
+}
+.trend-guide-line {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.trend-dot {
+  opacity: 0;
+  transition: opacity 0.12s ease, r 0.12s ease;
+}
+.trend-dot-speed { fill: var(--jade); stroke: var(--bg-elev); stroke-width: 1.5; }
+.trend-dot-acc { fill: var(--accent); stroke: var(--bg-elev); stroke-width: 1.5; }
+
+.trend-hit-group:hover .trend-guide-line,
+.trend-hit-group:focus .trend-guide-line,
+.trend-hit-group:hover .trend-dot,
+.trend-hit-group:focus .trend-dot {
+  opacity: 1;
+}
+
+.finger-balance-layout {
+  display: grid;
+  grid-template-columns: 1fr 220px;
+  gap: 1rem;
+  align-items: center;
+}
+
+.finger-radar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+.finger-radar {
+  width: 210px;
+  height: 210px;
+  overflow: visible;
+}
+.radar-grid {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.radar-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.radar-label {
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--ink-soft);
+}
+.radar-poly-speed {
+  fill: var(--jade-soft);
+  stroke: var(--jade);
+  stroke-width: 2;
+}
+.radar-poly-acc {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2;
+}
+.radar-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.74rem;
+}
+.radar-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 0.25rem;
+  vertical-align: -1px;
+}
+.radar-swatch.is-speed { background: var(--jade); }
+.radar-swatch.is-acc { background: var(--accent); }
+
+@media (max-width: 860px) {
+  .finger-balance-layout {
+    grid-template-columns: 1fr;
+  }
+}
