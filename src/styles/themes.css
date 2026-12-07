@@ -21,6 +21,9 @@ body[data-theme="washi"] {
   --cap-bg: #fffdf9;
   --cap-shadow: #d2c9ba;
   --cap-ink: #2c2723;
+  --surface-glow: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(217, 72, 38, 0.1), transparent 70%);
+  --surface-glow-secondary: radial-gradient(ellipse 55% 45% at 15% 100%, rgba(217, 130, 24, 0.07), transparent 72%);
+  --surface-grain-opacity: 0.048;
 }
 
 body[data-theme="sumi"] {
@@ -46,4 +49,147 @@ body[data-theme="sumi"] {
   --cap-bg: #2a2724;
   --cap-shadow: #0d0c0b;
   --cap-ink: #ece5da;
+  --surface-glow: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(239, 99, 64, 0.14), transparent 70%);
+  --surface-glow-secondary: radial-gradient(ellipse 55% 45% at 85% 100%, rgba(245, 176, 65, 0.08), transparent 70%);
+  --surface-grain-opacity: 0.055;
 }
+
+/* 藍染 — Deep Japanese Indigo */
+body[data-theme="ai"] {
+  --bg: #0f1b2d;
+  --bg-elev: #16263d;
+  --bg-recess: #0b1422;
+  --ink: #eef4fb;
+  --ink-soft: #a9bdd4;
+  --ink-muted: #6f87a3;
+  --line: rgba(196, 220, 248, 0.13);
+  --line-strong: rgba(196, 220, 248, 0.26);
+  --accent: #56b4e9;
+  --accent-ink: #0b1422;
+  --accent-soft: rgba(86, 180, 233, 0.18);
+  --jade: #38d9a9;
+  --jade-soft: rgba(56, 217, 169, 0.16);
+  --gold: #f2c14e;
+  --gold-soft: rgba(242, 193, 78, 0.16);
+  --danger: #ff7575;
+  --danger-soft: rgba(255, 117, 117, 0.17);
+  --shadow-sm: 0 1px 3px rgba(5, 12, 24, 0.36);
+  --shadow-md: 0 16px 38px rgba(5, 12, 24, 0.52);
+  --cap-bg: #1e3352;
+  --cap-shadow: #08101c;
+  --cap-ink: #e8f1fb;
+  --surface-glow: radial-gradient(ellipse 85% 55% at 50% 0%, rgba(86, 180, 233, 0.18), transparent 72%);
+  --surface-glow-secondary: radial-gradient(ellipse 65% 50% at 12% 100%, rgba(56, 217, 169, 0.1), transparent 70%);
+  --surface-grain-opacity: 0.05;
+}
+
+/* 桜和紙 — Pale Sakura Washi */
+body[data-theme="sakura"] {
+  --bg: #fbf2f4;
+  --bg-elev: #fff9fa;
+  --bg-recess: #f2e1e6;
+  --ink: #2b1d22;
+  --ink-soft: #6b535b;
+  --ink-muted: #987f88;
+  --line: rgba(43, 29, 34, 0.11);
+  --line-strong: rgba(43, 29, 34, 0.22);
+  --accent: #d64972;
+  --accent-ink: #fff9fa;
+  --accent-soft: rgba(214, 73, 114, 0.13);
+  --jade: #1b8a6b;
+  --jade-soft: rgba(27, 138, 107, 0.12);
+  --gold: #cf8a1d;
+  --gold-soft: rgba(207, 138, 29, 0.14);
+  --danger: #c92a3e;
+  --danger-soft: rgba(201, 42, 62, 0.12);
+  --shadow-sm: 0 1px 2px rgba(68, 30, 44, 0.07);
+  --shadow-md: 0 12px 32px rgba(68, 30, 44, 0.09), 0 2px 6px rgba(68, 30, 44, 0.04);
+  --cap-bg: #ffffff;
+  --cap-shadow: #dfc8d0;
+  --cap-ink: #352329;
+  --surface-glow: radial-gradient(ellipse 80% 52% at 50% 0%, rgba(214, 73, 114, 0.13), transparent 70%);
+  --surface-glow-secondary: radial-gradient(ellipse 60% 45% at 88% 95%, rgba(244, 172, 194, 0.16), transparent 70%);
+  --surface-grain-opacity: 0.04;
+}
+
+/* 夜桜ネオン墨 — Nocturnal Sakura Neon Ink */
+body[data-theme="yoru"] {
+  --bg: #120e18;
+  --bg-elev: #1c1626;
+  --bg-recess: #0c0911;
+  --ink: #f5eefb;
+  --ink-soft: #bcaec9;
+  --ink-muted: #827392;
+  --line: rgba(245, 238, 251, 0.12);
+  --line-strong: rgba(245, 238, 251, 0.25);
+  --accent: #ff5ca8;
+  --accent-ink: #120e18;
+  --accent-soft: rgba(255, 92, 168, 0.18);
+  --jade: #3ce6c4;
+  --jade-soft: rgba(60, 230, 196, 0.16);
+  --gold: #ffd166;
+  --gold-soft: rgba(255, 209, 102, 0.17);
+  --danger: #ff6b81;
+  --danger-soft: rgba(255, 107, 129, 0.18);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.56), 0 0 24px rgba(255, 92, 168, 0.08);
+  --cap-bg: #271f35;
+  --cap-shadow: #09060d;
+  --cap-ink: #f3eafb;
+  --surface-glow: radial-gradient(ellipse 80% 50% at 50% 0%, rgba(255, 92, 168, 0.2), transparent 70%);
+  --surface-glow-secondary: radial-gradient(ellipse 65% 48% at 85% 100%, rgba(60, 230, 196, 0.12), transparent 72%);
+  --surface-grain-opacity: 0.05;
+  --surface-ring-glow: 0 0 18px rgba(255, 92, 168, 0.16);
+}
+
+/* Layered texture wash driven by per-theme tokens */
+body[data-theme]::before {
+  background-image:
+    var(--surface-glow),
+    var(--surface-glow-secondary),
+    url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+}
+
+body[data-theme="yoru"] .stage-card {
+  box-shadow: var(--shadow-md), var(--surface-ring-glow);
+}
+
+/* Theme swatch cards for instant preview UI */
+.theme-catalog {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 0.5rem;
+}
+.theme-swatch-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-recess);
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, transform 0.12s var(--ease);
+}
+.theme-swatch-btn:hover { transform: translateY(-1px); border-color: var(--ink-soft); }
+.theme-swatch-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--bg-elev);
+}
+.theme-swatch-dots {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+.theme-swatch-dots i {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(128, 128, 128, 0.35);
+}
+.theme-swatch-btn b { font-size: 0.82rem; }
+.theme-swatch-btn small { font-size: 0.7rem; color: var(--ink-muted); }
