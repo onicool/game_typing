@@ -246,7 +246,7 @@
       "id": "security-025",
       "word": "侵入検知システム",
       "reading": "しんにゅうけんちしすてむ",
-      "romaji": "shinnyuukenchishisutemu",
+      "romaji": "shinnnyuukenchishisutemu",
       "meaning": "ネットワーク通信やホストのログを監視し、不正アクセスや攻撃の兆候を検知して管理者へ警告する仕組み（IDS）。遮断まで行うものはIPSと呼ばれる。",
       "example": "侵入検知システムが深夜の不審なポートスキャンを検知し、運用チームへ即座にアラートを飛ばした。",
       "domain": "security",
