@@ -1,4 +1,4 @@
-import { normalizeReading } from '../engine/romaji';
+import { StagePrompt } from '../ui/stage-prompt';
 import { Round } from '../game/round';
 import { comboLabel, comboMultiplier } from '../game/score';
 import { recordRunToProfile, saveProfile } from '../game/profile';
@@ -55,6 +55,7 @@ interface PlayDom {
 }
 
 let playDom: PlayDom | null = null;
+let stagePrompt: StagePrompt | null = null;
 let playRaf = 0;
 let countdownTimer: ReturnType<typeof setInterval> | null = null;
 let countdownLeft = 0;
@@ -84,6 +85,7 @@ export function stopPlayLoops() {
   canvasFx.unmount();
   keyboard.unmount();
   playDom = null;
+  stagePrompt = null;
   bgm.stop();
 }
 
@@ -259,6 +261,17 @@ function renderPlayShell(actions: AppActions) {
   canvasFx.mount($('fx-canvas') as HTMLCanvasElement);
   keyboard.mount($('play-keyboard'));
   keyboard.setMode(state.kbMode);
+  stagePrompt = new StagePrompt({
+    stageTag: playDom.stageTag,
+    passageBox: playDom.passageBox,
+    passagePrev: playDom.passagePrev,
+    passageCurr: playDom.passageCurr,
+    passageNext: playDom.passageNext,
+    wordDisplay: playDom.wordDisplay,
+    wordReading: playDom.wordReading,
+    romajiStrip: playDom.romajiStrip,
+    lookahead: playDom.lookahead,
+  });
 
   syncPromptDom(false);
   syncHudDom(performance.now());
@@ -409,95 +422,8 @@ function syncHudDom(now: number) {
 
 function syncPromptDom(wasMiss: boolean) {
   const round = state.round;
-  if (!playDom || !round) return;
-  const w = round.word;
-  const normReading = normalizeReading(w.reading);
-  const kanaDone = round.session.kanaDone;
-  const typedLen = round.session.typed.length;
-  const guide = round.session.guide;
-
-  // Stage tag (source / weakness target / mode)
-  const pick = round.currentPick;
-  if (pick.target) {
-    playDom.stageTag.textContent = `弱点ターゲット: ${pick.target}`;
-    playDom.stageTag.className = 'stage-tag is-weak';
-  } else if (w.source) {
-    const srcText = w.source.person ? `${w.source.person} · ${w.source.title}` : w.source.title;
-    playDom.stageTag.textContent = srcText;
-    playDom.stageTag.className = 'stage-tag';
-  } else {
-    playDom.stageTag.textContent = `${round.wordsDone + 1}語目`;
-    playDom.stageTag.className = 'stage-tag';
-  }
-
-  // Passage vs word display
-  let segStart = 0;
-  let segEnd = normReading.length;
-  if (w.segments && w.segments.length > 0) {
-    let cursor = 0;
-    let activeIdx = w.segments.length - 1;
-    for (let i = 0; i < w.segments.length; i++) {
-      const segLen = normalizeReading(w.segments[i].reading).length;
-      if (kanaDone < cursor + segLen || i === w.segments.length - 1) {
-        activeIdx = i;
-        segStart = cursor;
-        segEnd = cursor + segLen;
-        break;
-      }
-      cursor += segLen;
-    }
-    playDom.passageBox.hidden = false;
-    playDom.passagePrev.textContent = activeIdx > 0 ? w.segments[activeIdx - 1].display : '';
-    playDom.passageCurr.textContent = `【文 ${activeIdx + 1}/${w.segments.length}】 ${w.segments[activeIdx].display}`;
-    playDom.passageNext.textContent = activeIdx + 1 < w.segments.length ? `次文: ${w.segments[activeIdx + 1].display}` : '最終文';
-    playDom.wordDisplay.hidden = true;
-  } else {
-    playDom.passageBox.hidden = true;
-    playDom.wordDisplay.hidden = false;
-    playDom.wordDisplay.textContent = w.display;
-  }
-
-  // Reading highlight (omit duplicate reading if literal English)
-  const isLiteralEnglish = w.display === w.reading && /^[a-zA-Z0-9\s.,'-]+$/.test(w.display);
-  if (isLiteralEnglish) {
-    playDom.wordReading.textContent = '';
-  } else {
-    const sliceReading = normReading.slice(segStart, segEnd);
-    const localDone = Math.max(0, Math.min(sliceReading.length, kanaDone - segStart));
-    playDom.wordReading.innerHTML =
-      `<span class="rd-done">${esc(sliceReading.slice(0, localDone))}</span>`
-      + `<span class="rd-rest">${esc(sliceReading.slice(localDone))}</span>`;
-  }
-
-  // Romaji character spans (sliding window for ultra-long passages)
-  const winStart = guide.length <= 44 ? 0 : Math.max(0, typedLen - 12);
-  const winEnd = guide.length <= 44 ? guide.length : Math.min(guide.length, winStart + 44);
-  const chars: string[] = [];
-  if (winStart > 0) chars.push('<span class="ch-done">…</span>');
-  for (let i = winStart; i < winEnd; i++) {
-    const ch = guide[i] === ' ' ? '␣' : guide[i];
-    if (i < typedLen) {
-      chars.push(`<span class="ch-done">${esc(ch)}</span>`);
-    } else if (i === typedLen) {
-      chars.push(`<span class="ch-active${wasMiss ? ' is-miss' : ''}" id="active-romaji-ch">${esc(ch)}</span>`);
-    } else {
-      chars.push(`<span class="ch-rest">${esc(ch)}</span>`);
-    }
-  }
-  if (winEnd < guide.length) chars.push('<span class="ch-rest">…</span>');
-  playDom.romajiStrip.innerHTML = chars.join('');
-
-  // Lookahead strip
-  if (round.mode === 'passage' || (Number.isFinite(round.wordLimit) && round.wordsDone + 1 >= round.wordLimit)) {
-    playDom.lookahead.innerHTML = '<span class="muted">最終ワード</span>';
-  } else if (Number.isFinite(round.wordLimit) && round.wordsDone + 2 >= round.wordLimit) {
-    playDom.lookahead.innerHTML = `<span>次:</span><span class="lookahead-word">${esc(round.nextWord.display)}</span>`;
-  } else {
-    playDom.lookahead.innerHTML =
-      `<span>次:</span><span class="lookahead-word">${esc(round.nextWord.display)}</span>`
-      + `<span class="lookahead-word lookahead-next">${esc(round.followingWord.display)}</span>`;
-  }
-
+  if (!stagePrompt || !round) return;
+  stagePrompt.sync(round, wasMiss);
   keyboard.setExpected(round.session.expected);
 }
 
@@ -555,8 +481,7 @@ export function handlePlayKeydown(e: KeyboardEvent, actions: AppActions) {
   if (state.bgmStyle !== 'off') bgm.resume();
 
   // Capture target character coordinates BEFORE mutating DOM
-  const activeChar = document.getElementById('active-romaji-ch');
-  const charRect = activeChar?.getBoundingClientRect() ?? playDom.romajiStrip.getBoundingClientRect();
+  const charRect = stagePrompt?.getActiveCharRect() ?? playDom.romajiStrip.getBoundingClientRect();
   const cx = charRect.left + charRect.width * 0.5;
   const cy = charRect.top + charRect.height * 0.5;
 

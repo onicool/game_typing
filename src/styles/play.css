@@ -441,3 +441,146 @@
   .hud-right { grid-column: 1 / -1; justify-content: space-between; }
   .stage-card { padding: 1.35rem 1rem 1.1rem; min-height: 225px; }
 }
+
+/* ---- T2 Stage Prompt, Sliding Caret & Immersive Focus ----------------- */
+
+.romaji-strip {
+  position: relative;
+}
+
+.romaji-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-soft);
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform, width;
+  transition:
+    transform 0.085s var(--ease),
+    width 0.085s var(--ease),
+    background-color 0.12s ease;
+}
+.romaji-caret.is-snap {
+  transition: none;
+}
+.romaji-caret.is-miss {
+  background: var(--danger);
+  box-shadow: 0 0 10px var(--danger-soft);
+}
+
+.ch-done,
+.ch-active,
+.ch-rest {
+  display: inline-block;
+  padding: 0 0.02em;
+  border-radius: 4px;
+}
+
+.ch-active {
+  text-decoration: none;
+  background: var(--accent-soft);
+}
+
+.ch-active.is-miss {
+  background: var(--danger-soft);
+  color: var(--danger);
+  animation: key-miss-shake 0.18s ease;
+}
+
+.ch-done.is-just-typed {
+  animation: ch-sublimate 0.22s var(--ease);
+}
+
+.word-display.is-word-enter {
+  animation: word-enter 0.18s var(--ease);
+}
+
+.lookahead-word.is-entering {
+  animation: lookahead-slide-in 0.24s var(--ease);
+}
+
+/* Immersive focus for long passages */
+.passage-box.is-immersive {
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+.passage-box.is-immersive .passage-prev,
+.passage-box.is-immersive .passage-next {
+  opacity: 0.42;
+  filter: saturate(0.7);
+  transition: opacity 0.22s var(--ease);
+}
+.passage-box.is-immersive .passage-curr {
+  opacity: 1;
+  padding: 0.22rem 0.5rem;
+  margin: 0 -0.5rem;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: var(--bg-elev);
+}
+.passage-box.is-immersive .passage-curr.is-focus-shift {
+  animation: passage-focus-in 0.24s var(--ease);
+}
+
+@keyframes ch-sublimate {
+  0% {
+    transform: translateY(0) scale(1.22);
+    color: var(--accent);
+    opacity: 1;
+  }
+  55% {
+    transform: translateY(-2.5px) scale(1.06);
+    color: var(--jade);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 0.78;
+  }
+}
+
+@keyframes word-enter {
+  0% {
+    opacity: 0.55;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lookahead-slide-in {
+  0% {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes passage-focus-in {
+  0% {
+    opacity: 0.5;
+    transform: translateY(4px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .romaji-caret,
+  .ch-done.is-just-typed,
+  .word-display.is-word-enter,
+  .lookahead-word.is-entering,
+  .passage-box.is-immersive .passage-curr.is-focus-shift {
+    transition: none !important;
+    animation: none !important;
+  }
+}
