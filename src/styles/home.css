@@ -293,3 +293,96 @@
 @media (max-width: 640px) {
   .mode-tabs { grid-template-columns: 1fr; }
 }
+
+/* ---- T9 Daily Missions & Home Card Refresh ---------------------------- */
+
+.mission-panel {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1.15rem 1.35rem;
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 1.5rem;
+}
+
+.mission-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+.mission-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+  transition: border-color 0.16s ease, transform 0.12s var(--ease);
+}
+.mission-card:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+.mission-card.is-done {
+  background: var(--bg-elev);
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold-soft);
+}
+
+.mission-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.95rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+  flex-shrink: 0;
+}
+.mission-card.is-done .mission-badge {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #151413;
+}
+
+.mission-body {
+  flex: 1;
+  min-width: 0;
+}
+.mission-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.mission-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+.mission-card.is-done .mission-bar {
+  background: var(--gold-soft);
+}
+.mission-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--jade);
+  transition: width 0.35s var(--ease);
+}
+.mission-card.is-done .mission-bar-fill {
+  background: var(--gold);
+}
+
+@media (max-width: 860px) {
+  .mission-grid {
+    grid-template-columns: 1fr;
+  }
+}
