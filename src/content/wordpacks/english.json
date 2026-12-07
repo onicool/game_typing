@@ -1,0 +1,456 @@
+{
+  "domain": "english",
+  "title": "英単語：CEFR B1〜C1 頻出語彙パック",
+  "entries": [
+    {
+      "id": "english-001",
+      "word": "achieve",
+      "meaning": "努力や計画の末に目標・成果を達成する、成し遂げる（動詞）。",
+      "example": "チームは予定より1週間早く四半期の目標を達成した。",
+      "exampleEn": "The team achieved its quarterly target a week ahead of schedule.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-002",
+      "word": "approach",
+      "meaning": "問題や課題への取り組み方・手法（名詞）、または物理的・時間的に近づく（動詞）。",
+      "example": "締切が近づいているため、より実践的な手法に切り替える必要がある。",
+      "exampleEn": "We need to adopt a more practical approach as the deadline approaches.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-003",
+      "word": "assume",
+      "meaning": "明確な証拠がないまま事実だと想定する・思い込む、または責任や役割を引き受ける（動詞）。",
+      "example": "相手の意図を決めつけず、事前に確認したほうがよい。",
+      "exampleEn": "Do not assume you know their intentions without asking first.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-004",
+      "word": "benefit",
+      "meaning": "利益・恩恵・利点（名詞）、または〜の利益になる・恩恵を受ける（動詞）。",
+      "example": "定期的な運動は心身の健康の双方に大きな恩恵をもたらす。",
+      "exampleEn": "Regular exercise brings lasting benefits to both physical and mental health.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-005",
+      "word": "confirm",
+      "meaning": "事実・予定・正確さを確認する、裏付ける（動詞）。",
+      "example": "出発前にフライトの時刻をもう一度確認してください。",
+      "exampleEn": "Please confirm your flight time before heading to the airport.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-006",
+      "word": "consider",
+      "meaning": "よく検討する・熟考する、または〜であるとみなす（動詞）。",
+      "example": "最終決定を下す前に、すべての選択肢を慎重に検討すべきだ。",
+      "exampleEn": "We should carefully consider all options before making a final decision.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-007",
+      "word": "context",
+      "meaning": "文章の前後関係（文脈）、または出来事や発言を理解するための背景・状況（名詞）。",
+      "example": "歴史的背景を踏まえて読むと、その発言の意味がより明確になる。",
+      "exampleEn": "Her remark makes much more sense when viewed in its historical context.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-008",
+      "word": "determine",
+      "meaning": "調査や分析によって原因・数値などを特定する、決定する（動詞）。",
+      "example": "技術者たちは障害の根本原因を特定するためにログを解析した。",
+      "exampleEn": "The engineers analyzed the logs to determine the root cause of the outage.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-009",
+      "word": "efficient",
+      "meaning": "時間や労力、資源を無駄なく使って成果を上げる、効率的な（形容詞）。",
+      "example": "新しいワークフローにより、チームは以前よりはるかに効率的になった。",
+      "exampleEn": "The new workflow made the team far more efficient than before.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-010",
+      "word": "essential",
+      "meaning": "欠くことのできない、必要不可欠な、本質的な（形容詞）。",
+      "example": "長期的なプロジェクトを成功させるには、明確な意思疎通が不可欠だ。",
+      "exampleEn": "Clear communication is essential for the success of any long-term project.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-011",
+      "word": "evidence",
+      "meaning": "主張や仮説が真実であることを示す客観的な証拠・根拠（不可算名詞）。",
+      "example": "研究者たちは仮説を裏付ける十分な証拠を提示した。",
+      "exampleEn": "The researchers presented solid evidence to support their hypothesis.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-012",
+      "word": "impact",
+      "meaning": "強い影響・衝撃（名詞）、または〜に大きな影響を与える（動詞）。",
+      "example": "その政策変更は中小企業に即座に影響を与えた。",
+      "exampleEn": "The policy change had an immediate impact on small businesses.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-013",
+      "word": "maintain",
+      "meaning": "水準・関係・設備などを良好な状態に維持する、保守する、または主張し続ける（動詞）。",
+      "example": "需要が増えても高い品質基準を維持することが最優先事項だ。",
+      "exampleEn": "Maintaining high quality standards as demand grows is our top priority.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-014",
+      "word": "occur",
+      "meaning": "出来事や現象が起こる・発生する、または考えが心に浮かぶ（自動詞）。",
+      "example": "システムが再起動した直後に予期しないエラーが発生した。",
+      "exampleEn": "An unexpected error occurred immediately after the system restarted.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-015",
+      "word": "prevent",
+      "meaning": "事故・病気・問題などが起きないように未然に防ぐ、妨げる（動詞）。",
+      "example": "定期的なソフトウェア更新は、多くのセキュリティ侵害を未然に防ぐのに役立つ。",
+      "exampleEn": "Regular software updates help prevent many common security breaches.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-016",
+      "word": "reliable",
+      "meaning": "性能や情報が安定していて信頼できる、頼りになる（形容詞）。",
+      "example": "彼女は複雑な調査を任せるうえで最も頼りになるメンバーだ。",
+      "exampleEn": "She is the most reliable member of the team for complex investigations.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-017",
+      "word": "significant",
+      "meaning": "無視できないほど大きい、重要な、統計的に有意な（形容詞）。",
+      "example": "今回の改善により、応答速度に顕著な向上が見られた。",
+      "exampleEn": "The update led to a significant improvement in response speed.",
+      "domain": "english",
+      "level": 1
+    },
+    {
+      "id": "english-018",
+      "word": "allocate",
+      "meaning": "限られた予算・時間・人員などの資源を特定の目的に割り当てる、配分する（動詞）。",
+      "example": "経営陣は来期の研究開発費により多くの予算を配分することを決めた。",
+      "exampleEn": "Management decided to allocate more funds to research and development next year.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-019",
+      "word": "alternative",
+      "meaning": "代わりとなる選択肢・代替案（名詞）、または代替の・別の（形容詞）。",
+      "example": "主回線に障害が出た場合に備え、代替ルートを用意しておくべきだ。",
+      "exampleEn": "We should prepare an alternative route in case the main line fails.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-020",
+      "word": "anticipate",
+      "meaning": "将来の変化や問題をあらかじめ予測して見込む、先読みして備える（動詞）。",
+      "example": "アクセス集中を事前に見込んでサーバー容量を増強した。",
+      "exampleEn": "We expanded server capacity because we anticipated a surge in traffic.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-021",
+      "word": "coherent",
+      "meaning": "議論や文章に論理的な一貫性があり、筋道が通ってわかりやすい（形容詞）。",
+      "example": "彼女は複雑な調査結果を、首尾一貫した明快な報告書にまとめた。",
+      "exampleEn": "She turned the complex findings into a clear and coherent report.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-022",
+      "word": "compromise",
+      "meaning": "双方が譲歩して折り合いをつける妥協（名詞・動詞）、または安全性や信用を損なう（動詞）。",
+      "example": "安易なパスワード管理は、組織全体の安全性を危険にさらしかねない。",
+      "exampleEn": "Weak password practices can compromise the security of the entire organization.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-023",
+      "word": "constraint",
+      "meaning": "行動や設計の自由度を制限する制約・条件（名詞）。",
+      "example": "厳しい予算上の制約があるため、最優先の機能から着手する。",
+      "exampleEn": "Because of tight budget constraints, we will focus on the top-priority features first.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-024",
+      "word": "criteria",
+      "meaning": "判断や選考・評価を行う際の基準（criterion の複数形、名詞）。",
+      "example": "応募者は三つの明確な審査基準に基づいて評価される。",
+      "exampleEn": "All applicants are evaluated against three clear selection criteria.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-025",
+      "word": "crucial",
+      "meaning": "成否を左右するほど極めて重要な、決定的な（形容詞）。",
+      "example": "初期段階のユーザーテストは、使いにくい設計を早期に見つけるうえで決定的だ。",
+      "exampleEn": "Early user testing is crucial for spotting usability problems before launch.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-026",
+      "word": "derive",
+      "meaning": "ある源や前提から利益・結論・語源などを引き出す、由来する（動詞）。",
+      "example": "多くの法律用語は、ラテン語の古典的な表現に由来している。",
+      "exampleEn": "Many legal terms derive from classical Latin expressions.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-027",
+      "word": "discrepancy",
+      "meaning": "本来一致すべき二つの記録・数値・証言などの間に生じた食い違いや不一致（名詞）。",
+      "example": "監査担当者は請求書と入金記録の間の食い違いに気づいた。",
+      "exampleEn": "The auditor noticed a discrepancy between the invoice and the payment record.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-028",
+      "word": "enhance",
+      "meaning": "品質・価値・性能・魅力などをさらに高める、強化する（動詞）。",
+      "example": "新しい検索アルゴリズムによって、結果の関連性が大きく向上した。",
+      "exampleEn": "The updated search algorithm greatly enhanced the relevance of the results.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-029",
+      "word": "feasible",
+      "meaning": "技術・費用・時間の面から見て実行可能な、実現の見込みがある（形容詞）。",
+      "example": "現行の人員体制では、来月までに全面移行するのは現実的ではない。",
+      "exampleEn": "With our current staff, a full migration by next month is not feasible.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-030",
+      "word": "implement",
+      "meaning": "計画・方針・仕様などを実際に実行・導入・実装する（動詞）。",
+      "example": "当社は今四半期中に新たなプライバシー保護方針を導入する予定だ。",
+      "exampleEn": "The company plans to implement the new privacy policy this quarter.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-031",
+      "word": "inevitable",
+      "meaning": "どんな対策をしても避けられない、必然的な（形容詞）。",
+      "example": "これほど急速な技術変化のなかで、一定の混乱は避けられない。",
+      "exampleEn": "Some disruption is inevitable during such a rapid technological shift.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-032",
+      "word": "justify",
+      "meaning": "行動や判断、費用などが正当・妥当であることを理由を示して説明する（動詞）。",
+      "example": "期待される時間短縮効果は、初期投資の費用を十分に正当化する。",
+      "exampleEn": "The expected time savings easily justify the initial investment cost.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-033",
+      "word": "mitigate",
+      "meaning": "リスク・被害・苦痛などの深刻さを軽減する、緩和する（動詞）。",
+      "example": "複数の供給元を確保することで、部品不足のリスクを緩和できる。",
+      "exampleEn": "Working with multiple suppliers helps mitigate the risk of parts shortages.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-034",
+      "word": "relevant",
+      "meaning": "現在の話題・問題・目的に直接関連している、適切な（形容詞）。",
+      "example": "会議では現在の議題に直接関係する資料だけを共有してほしい。",
+      "exampleEn": "Please share only the documents that are directly relevant to today's agenda.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-035",
+      "word": "sustainable",
+      "meaning": "環境・資源・組織の体力を損なわずに長期的に継続できる、持続可能な（形容詞）。",
+      "example": "無理な残業に依存しない持続可能な開発ペースを築く必要がある。",
+      "exampleEn": "We need to build a sustainable pace of development that does not rely on overtime.",
+      "domain": "english",
+      "level": 2
+    },
+    {
+      "id": "english-036",
+      "word": "ambiguous",
+      "meaning": "複数の解釈が可能で意味がはっきりしない、曖昧な（形容詞）。",
+      "example": "契約書の文言が曖昧だったため、当事者間で解釈の対立が生じた。",
+      "exampleEn": "The ambiguous wording in the contract led to a dispute between the parties.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-037",
+      "word": "arbitrary",
+      "meaning": "合理的な基準や原則に基づかず、恣意的・独断的に決められた（形容詞）。",
+      "example": "恣意的な判断を避けるため、審査手順を明文化して公開した。",
+      "exampleEn": "To avoid arbitrary decisions, the committee published its review guidelines.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-038",
+      "word": "compelling",
+      "meaning": "議論や証拠に強い説得力がある、あるいは作品などが人を引きつけてやまない（形容詞）。",
+      "example": "彼女は新しい暗号方式へ移行すべき説得力のある根拠を示した。",
+      "exampleEn": "She made a compelling case for migrating to the new encryption standard.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-039",
+      "word": "corroborate",
+      "meaning": "別の証拠や証言によって既存の主張・報告の正しさを裏付ける（動詞）。",
+      "example": "複数の独立した観測記録が、その目撃証言の内容を裏付けた。",
+      "exampleEn": "Several independent records corroborated the witness's account of the event.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-040",
+      "word": "detrimental",
+      "meaning": "健康・関係・成果などに有害な、悪影響を及ぼす（形容詞）。",
+      "example": "慢性的な睡眠不足は判断力と記憶力に深刻な悪影響を及ぼす。",
+      "exampleEn": "Chronic lack of sleep is detrimental to both judgment and memory.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-041",
+      "word": "empirical",
+      "meaning": "単なる理論や推測ではなく、実際の観察や実験データに基づく実証的な（形容詞）。",
+      "example": "その仮説は直感的にはもっともらしいが、実証的な裏付けがまだ不足している。",
+      "exampleEn": "The theory sounds plausible, but it still lacks strong empirical support.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-042",
+      "word": "exacerbate",
+      "meaning": "すでに悪い状況や問題、対立をさらに悪化させる（動詞）。",
+      "example": "不正確な情報の発信が、市場の不安を一層悪化させた。",
+      "exampleEn": "Inaccurate announcements only exacerbated anxiety in the market.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-043",
+      "word": "implicit",
+      "meaning": "明示的には述べられていないが、言外に含意されている・暗黙の（形容詞）。",
+      "example": "仕様書には書かれていない暗黙の前提を洗い出すことが重要だ。",
+      "exampleEn": "It is important to uncover the implicit assumptions missing from the specification.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-044",
+      "word": "intricate",
+      "meaning": "多くの要素や細部が複雑に絡み合った、入り組んだ・精巧な（形容詞）。",
+      "example": "その時計の内部には、極めて精巧な歯車の仕組みが収められている。",
+      "exampleEn": "Inside the watch lies an intricate mechanism of tiny interlocking gears.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-045",
+      "word": "nuance",
+      "meaning": "意味・感情・表現・色合いなどの微妙な差異や陰影（名詞）。",
+      "example": "文学作品の翻訳では、原文の微妙なニュアンスを損なわない工夫が求められる。",
+      "exampleEn": "Translating literature requires preserving the subtle nuances of the original text.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-046",
+      "word": "pragmatic",
+      "meaning": "理想論や観念論よりも、現実的な効果や実行可能性を重視する実用主義的な（形容詞）。",
+      "example": "完璧を目指すあまり遅れるよりも、現実的で実用的な解決策を選んだ。",
+      "exampleEn": "Rather than delaying for perfection, the team chose a pragmatic solution.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-047",
+      "word": "prevalent",
+      "meaning": "ある地域や時代、分野で広く普及している・よく見られる（形容詞）。",
+      "example": "モバイル決済はいまや都市部の小売店で広く普及している。",
+      "exampleEn": "Mobile payments have become prevalent across urban retail stores.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-048",
+      "word": "resilient",
+      "meaning": "障害や逆境、強い負荷を受けても折れずに耐え、素早く回復できる強靭な（形容詞）。",
+      "example": "分散構成を採用することで、一部障害に強い強靭なインフラを構築した。",
+      "exampleEn": "By distributing services across regions, we built a more resilient infrastructure.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-049",
+      "word": "scrutinize",
+      "meaning": "細部まで見落とさないよう極めて厳密に精査する、綿密に調べる（動詞）。",
+      "example": "規制当局は合併計画の競争への影響を綿密に精査している。",
+      "exampleEn": "Regulators are closely scrutinizing the proposed merger for antitrust risks.",
+      "domain": "english",
+      "level": 3
+    },
+    {
+      "id": "english-050",
+      "word": "ubiquitous",
+      "meaning": "あらゆる場所に同時に存在する、至る所で見られる（形容詞）。",
+      "example": "スマートフォンは現代人の日常生活において至る所に存在する道具となった。",
+      "exampleEn": "Smartphones have become ubiquitous in modern daily life.",
+      "domain": "english",
+      "level": 3
+    }
+  ]
+}
