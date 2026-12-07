@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Audio } from './audio';
+import { Audio, getComboHarmonyTier, SOUND_PROFILES } from './audio';
 
 const originalAudioContext = (globalThis as { AudioContext?: unknown }).AudioContext;
 
@@ -83,19 +83,127 @@ describe('KAIDA audio synthesizer', () => {
     expect(ctx.createOscillator.mock.calls.length).toBeGreaterThanOrEqual(8);
   });
 
+  it('supports new wa-modern (hyoshigi, koto) and mechanical (mech-linear, mech-tactile) profiles', () => {
+    const { ctx } = install();
+    const audio = new Audio();
+    audio.ensure();
+
+    expect(SOUND_PROFILES).toEqual(
+      expect.arrayContaining(['tactile', 'crystal', 'typewriter', 'minimal', 'hyoshigi', 'koto', 'mech-linear', 'mech-tactile']),
+    );
+
+    for (const profile of ['hyoshigi', 'koto', 'mech-linear', 'mech-tactile'] as const) {
+      audio.profile = profile;
+      const before = ctx.createOscillator.mock.calls.length;
+      ctx.currentTime += 0.05;
+      audio.keyHit(5, false, false);
+      ctx.currentTime += 0.05;
+      audio.keyHit(35, true, false);
+      audio.wordClear(true, true);
+      audio.wordClear(false, false);
+      expect(ctx.createOscillator.mock.calls.length).toBeGreaterThan(before);
+    }
+  });
+
+  it('expands harmony voices progressively across combo tiers and fever', () => {
+    expect(getComboHarmonyTier(0, false)).toBe(0);
+    expect(getComboHarmonyTier(15, false)).toBe(1);
+    expect(getComboHarmonyTier(30, false)).toBe(2);
+    expect(getComboHarmonyTier(50, false)).toBe(3);
+    expect(getComboHarmonyTier(0, true)).toBe(3);
+
+    const { ctx } = install();
+    const audio = new Audio();
+    audio.ensure();
+
+    const measure = (profile: typeof SOUND_PROFILES[number], combo: number, fever = false) => {
+      audio.profile = profile;
+      ctx.currentTime += 0.05;
+      const before = ctx.createOscillator.mock.calls.length;
+      audio.keyHit(combo, false, fever);
+      return ctx.createOscillator.mock.calls.length - before;
+    };
+
+    // tactile: body(1) + 0 / 1 / 2 / 3 harmony voices
+    expect(measure('tactile', 0)).toBe(1);
+    expect(measure('tactile', 15)).toBe(2);
+    expect(measure('tactile', 30)).toBe(3);
+    expect(measure('tactile', 50)).toBe(4);
+    expect(measure('tactile', 5, true)).toBe(4);
+
+    // hyoshigi: 2 clack oscillators + 0 / 1 / 2 / 3 wa-scale harmony voices
+    expect(measure('hyoshigi', 0)).toBe(2);
+    expect(measure('hyoshigi', 15)).toBe(3);
+    expect(measure('hyoshigi', 30)).toBe(4);
+    expect(measure('hyoshigi', 50)).toBe(5);
+
+    // koto: pluck(1) + 0 / 1 / 2 / 3 harmonic layers
+    expect(measure('koto', 0)).toBe(1);
+    expect(measure('koto', 15)).toBe(2);
+    expect(measure('koto', 30)).toBe(3);
+    expect(measure('koto', 50)).toBe(4);
+  });
+
+  it('synthesizes stamp and lifeBreak SFX with optional heavy/fatal intensity', () => {
+    const { ctx } = install();
+    const audio = new Audio();
+    audio.ensure();
+
+    const beforeStamp = ctx.createOscillator.mock.calls.length;
+    audio.stamp();
+    const normalStampOsc = ctx.createOscillator.mock.calls.length - beforeStamp;
+    const beforeHeavy = ctx.createOscillator.mock.calls.length;
+    audio.stamp(true);
+    const heavyStampOsc = ctx.createOscillator.mock.calls.length - beforeHeavy;
+    expect(normalStampOsc).toBeGreaterThanOrEqual(1);
+    expect(heavyStampOsc).toBeGreaterThan(normalStampOsc);
+
+    const beforeBreak = ctx.createOscillator.mock.calls.length;
+    audio.lifeBreak();
+    const normalBreakOsc = ctx.createOscillator.mock.calls.length - beforeBreak;
+    const beforeFatal = ctx.createOscillator.mock.calls.length;
+    audio.lifeBreak(true);
+    const fatalBreakOsc = ctx.createOscillator.mock.calls.length - beforeFatal;
+    expect(normalBreakOsc).toBeGreaterThanOrEqual(4);
+    expect(fatalBreakOsc).toBeGreaterThan(normalBreakOsc);
+  });
+
+  it('ducks the SFX bus on miss and schedules smooth recovery', () => {
+    const { ctx } = install();
+    const audio = new Audio();
+    audio.ensure();
+
+    // GainNode order during initialize(): [0]=master, [1]=duck, [2]=fb, [3]=delaySend
+    const duckNode = ctx.createGain.mock.results[1].value;
+    expect(duckNode.gain.value).toBe(1);
+
+    audio.miss();
+    expect(duckNode.gain.cancelAndHoldAtTime).toHaveBeenCalledWith(1);
+    const ramps = duckNode.gain.linearRampToValueAtTime.mock.calls as [number, number][];
+    expect(ramps.length).toBe(2);
+    expect(ramps[0][0]).toBeLessThan(0.5); // ducked down
+    expect(ramps[1][0]).toBe(1); // recovered back to unity
+    expect(ramps[1][1]).toBeGreaterThan(ramps[0][1]);
+  });
+
   it('never allocates audio nodes while muted, zero volume or suspended', () => {
     const { ctx } = install(device('suspended'));
     const audio = new Audio();
     audio.ensure();
     audio.keyHit(5, true, true);
+    audio.stamp(true);
+    audio.lifeBreak(true);
     expect(ctx.createOscillator).not.toHaveBeenCalled();
 
     ctx.state = 'running';
     audio.enabled = false;
     audio.keyHit(5, false, false);
+    audio.stamp();
+    audio.lifeBreak();
     audio.enabled = true;
     audio.setVolume(0);
     audio.wordClear(true, false);
+    audio.miss();
     expect(ctx.createOscillator).not.toHaveBeenCalled();
   });
 
@@ -141,6 +249,8 @@ describe('KAIDA audio synthesizer', () => {
     healthy.ctx.createOscillator.mockImplementation(() => { throw new Error('osc failure'); });
     expect(() => {
       audio.miss();
+      audio.stamp(true);
+      audio.lifeBreak(true);
       audio.comboMilestone(2);
       audio.feverStart();
       audio.timeExtend();
