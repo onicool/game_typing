@@ -568,6 +568,20 @@ kbd {
   color: var(--ink-soft);
 }
 
+
+.home-version {
+  margin-top: 2rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  opacity: 0.82;
+}
+
 /* ---- Play View -------------------------------------------------------- */
 
 .play-wrap {
