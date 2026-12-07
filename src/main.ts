@@ -504,6 +504,12 @@ function renderHome() {
 
     ${weaknessBanner}
     ${coursesHtml}
+
+    <footer class="home-version" aria-label="バージョン情報">
+      <span class="mono">${esc(__APP_VERSION__)}</span>
+      <span aria-hidden="true">·</span>
+      <span class="mono">Build ${esc(__BUILD_TIME_JST__)} JST</span>
+    </footer>
   `;
 
   $('home-start-btn')?.addEventListener('click', () => startFromHome());

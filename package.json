@@ -2,7 +2,7 @@
   "name": "kaida-typing",
   "description": "快打 — KAIDA: 正統派日本語・英語タイピングゲーム",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
