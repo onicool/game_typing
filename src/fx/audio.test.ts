@@ -420,4 +420,58 @@ describe('KAIDA audio synthesizer', () => {
       expect(fallEnd).toBeLessThan(fallStart);
     });
   });
+
+  describe('T15 vivid SFX layers (shimmer 3rd layer & milestone wadaiko)', () => {
+    it('adds a subtle high-register shimmer layer in vivid mode while keeping standard unchanged', () => {
+      const { ctx } = install();
+      const audio = new Audio();
+      audio.ensure();
+      audio.profile = 'tactile';
+
+      // Standard: 1 body oscillator (T4 v2 unchanged)
+      audio.setIntensity('standard');
+      const stdBefore = ctx.createOscillator.mock.calls.length;
+      audio.keyHit(0, false, false, 4);
+      const stdOsc = ctx.createOscillator.mock.calls.length - stdBefore;
+      expect(stdOsc).toBe(1);
+
+      // Vivid: adds 1 high-register shimmer oscillator (3rd layer)
+      audio.setIntensity('vivid');
+      ctx.currentTime += 0.05;
+      const vivBefore = ctx.createOscillator.mock.calls.length;
+      audio.keyHit(0, false, false, 4);
+      const vivOsc = ctx.createOscillator.mock.calls.length - vivBefore;
+      expect(vivOsc).toBe(2);
+
+      // Minimal profile stays understated even in vivid
+      audio.profile = 'minimal';
+      ctx.currentTime += 0.05;
+      const minBefore = ctx.createOscillator.mock.calls.length;
+      audio.keyHit(0, false, false, 4);
+      expect(ctx.createOscillator.mock.calls.length - minBefore).toBe(1);
+    });
+
+    it('adds a short single wadaiko accent on major combo milestones in vivid mode only', () => {
+      const { ctx } = install();
+      const audio = new Audio();
+      audio.ensure();
+
+      audio.setIntensity('standard');
+      const stdOscBefore = ctx.createOscillator.mock.calls.length;
+      const stdBufBefore = ctx.createBufferSource.mock.calls.length;
+      audio.comboMilestone(2, { taiko: true });
+      const stdOsc = ctx.createOscillator.mock.calls.length - stdOscBefore;
+      const stdBuf = ctx.createBufferSource.mock.calls.length - stdBufBefore;
+      expect(stdBuf).toBe(0);
+
+      audio.setIntensity('vivid');
+      const vivOscBefore = ctx.createOscillator.mock.calls.length;
+      const vivBufBefore = ctx.createBufferSource.mock.calls.length;
+      audio.comboMilestone(2, { taiko: true });
+      const vivOsc = ctx.createOscillator.mock.calls.length - vivOscBefore;
+      const vivBuf = ctx.createBufferSource.mock.calls.length - vivBufBefore;
+      expect(vivOsc).toBe(stdOsc + 1);
+      expect(vivBuf).toBe(1);
+    });
+  });
 });

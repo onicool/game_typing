@@ -1,4 +1,11 @@
-/** HiDPI 60fps Canvas kinetic FX — Japanese modern dojo aesthetics (墨しぶき・筆致スラッシュ・金箔舞い・衝撃波・FEVERオーラ・鼓動ビネット). */
+/** HiDPI 60fps Canvas kinetic FX — Japanese modern dojo aesthetics (墨しぶき・筆致スラッシュ・金箔舞い・和紙花吹雪・衝撃波・画面端パルス・FEVERオーラ・鼓動ビネット). */
+
+import {
+  computeParticleCount,
+  FrameDropGuard,
+  getEffectIntensityProfile,
+  type EffectIntensity,
+} from './intensity';
 
 export type FxLevel = 'full' | 'subtle' | 'off';
 export type ThemeName = 'washi' | 'sumi';
@@ -9,7 +16,7 @@ export type FxEvent =
   | { type: 'key'; x: number; y: number; critical: boolean; fever: boolean; combo: number }
   | { type: 'miss'; x: number; y: number }
   | { type: 'word'; x: number; y: number; width: number; clean: boolean; fever: boolean; label: string }
-  | { type: 'milestone'; x: number; y: number; text: string; accent?: FxAccent }
+  | { type: 'milestone'; x: number; y: number; text: string; accent?: FxAccent; edgePulse?: boolean }
   | { type: 'fever'; active: boolean }
   | { type: 'urgency'; remainingSec: number | null };
 
@@ -18,13 +25,20 @@ export interface FxStats {
   rings: number;
   slashes: number;
   callouts: number;
+  edgePulses: number;
   feverIntensity: number;
   vignetteIntensity: number;
   hitStopActive: boolean;
+  throttleScale: number;
   running: boolean;
 }
 
-type ParticleKind = 'ink-drop' | 'gold-leaf' | 'spark';
+type ParticleKind = 'ink-drop' | 'gold-leaf' | 'spark' | 'washi-confetti';
+
+interface TrailPoint {
+  x: number;
+  y: number;
+}
 
 interface Particle {
   x: number;
@@ -45,6 +59,8 @@ interface Particle {
   swayAmp: number;
   gravity: number;
   drag: number;
+  trail?: TrailPoint[];
+  trailMax?: number;
 }
 
 interface Ring {
@@ -90,6 +106,14 @@ interface ImpactFlash {
   color: string;
   life: number;
   maxLife: number;
+  brightness: number;
+}
+
+interface EdgePulse {
+  rgb: string;
+  life: number;
+  maxLife: number;
+  brightness: number;
 }
 
 interface Palette {
@@ -98,9 +122,11 @@ interface Palette {
   vermilion: string;
   gold: string;
   goldLight: string;
+  paperLight: string;
   miss: string;
   auraGoldRgb: string;
   auraVermilionRgb: string;
+  jadeRgb: string;
   vignetteRgb: string;
   isDark: boolean;
 }
@@ -112,9 +138,11 @@ const PALETTES: Record<FxTheme, Palette> = {
     vermilion: '#d94826',
     gold: '#d98218',
     goldLight: '#f3c46b',
+    paperLight: '#fff8ec',
     miss: '#c92a2a',
     auraGoldRgb: '217, 130, 24',
     auraVermilionRgb: '217, 72, 38',
+    jadeRgb: '15, 139, 109',
     vignetteRgb: '201, 42, 42',
     isDark: false,
   },
@@ -124,9 +152,11 @@ const PALETTES: Record<FxTheme, Palette> = {
     vermilion: '#ff6b4a',
     gold: '#f5b041',
     goldLight: '#ffe08a',
+    paperLight: '#f5efe6',
     miss: '#ff5252',
     auraGoldRgb: '245, 176, 65',
     auraVermilionRgb: '239, 99, 64',
+    jadeRgb: '45, 212, 168',
     vignetteRgb: '255, 82, 82',
     isDark: true,
   },
@@ -136,9 +166,11 @@ const PALETTES: Record<FxTheme, Palette> = {
     vermilion: '#f06a4d',
     gold: '#eab34b',
     goldLight: '#fce09b',
+    paperLight: '#eef4fb',
     miss: '#ff5c5c',
     auraGoldRgb: '234, 179, 75',
     auraVermilionRgb: '56, 211, 181',
+    jadeRgb: '56, 211, 181',
     vignetteRgb: '240, 106, 77',
     isDark: true,
   },
@@ -148,9 +180,11 @@ const PALETTES: Record<FxTheme, Palette> = {
     vermilion: '#d44d68',
     gold: '#d48a29',
     goldLight: '#f6d083',
+    paperLight: '#fff3f6',
     miss: '#c92a42',
     auraGoldRgb: '212, 138, 41',
     auraVermilionRgb: '212, 77, 104',
+    jadeRgb: '21, 138, 110',
     vignetteRgb: '201, 42, 66',
     isDark: false,
   },
@@ -160,18 +194,21 @@ const PALETTES: Record<FxTheme, Palette> = {
     vermilion: '#ff5d8f',
     gold: '#f7b955',
     goldLight: '#ffe5a3',
+    paperLight: '#f8eef6',
     miss: '#ff4d6d',
     auraGoldRgb: '247, 185, 85',
     auraVermilionRgb: '255, 93, 143',
+    jadeRgb: '63, 224, 197',
     vignetteRgb: '255, 77, 109',
     isDark: true,
   },
 };
 
-const MAX_PARTICLES = 180;
+export const MAX_PARTICLES = 180;
 const MAX_RINGS = 16;
 const MAX_SLASHES = 18;
 const MAX_CALLOUTS = 12;
+const MAX_EDGE_PULSES = 4;
 const URGENCY_THRESHOLD_SEC = 5;
 const HIT_STOP_DURATION = 0.032;
 const HIT_STOP_COOLDOWN = 0.14;
@@ -198,7 +235,9 @@ export class CanvasFx {
   private height = 0;
   private dpr = 1;
   private level: FxLevel = 'full';
+  private intensity: EffectIntensity = 'standard';
   private theme: FxTheme = 'washi';
+  private readonly guard = new FrameDropGuard();
 
   private feverActive = false;
   private feverIntensity = 0;
@@ -217,6 +256,7 @@ export class CanvasFx {
   private slashes: BrushSlash[] = [];
   private callouts: Callout[] = [];
   private flashes: ImpactFlash[] = [];
+  private edgePulses: EdgePulse[] = [];
 
   mount(canvas: HTMLCanvasElement | null) {
     this.unmount();
@@ -246,6 +286,14 @@ export class CanvasFx {
     } else if (this.shouldKeepRunning()) {
       this.wake();
     }
+  }
+
+  setIntensity(intensity: EffectIntensity) {
+    this.intensity = intensity;
+  }
+
+  getIntensity(): EffectIntensity {
+    return this.intensity;
   }
 
   setTheme(theme: FxTheme) {
@@ -286,7 +334,9 @@ export class CanvasFx {
         });
         break;
       case 'milestone':
-        this.burstMilestone(event.x, event.y, event.text, event.accent);
+        this.burstMilestone(event.x, event.y, event.text, event.accent, {
+          edgePulse: event.edgePulse,
+        });
         break;
       case 'fever':
         this.setFever(event.active);
@@ -307,12 +357,14 @@ export class CanvasFx {
     this.slashes.length = 0;
     this.callouts.length = 0;
     this.flashes.length = 0;
+    this.edgePulses.length = 0;
     this.feverIntensity = 0;
     this.vignetteIntensity = 0;
     this.remainingSec = null;
     this.leafAcc = 0;
     this.hitStopTimer = 0;
     this.hitStopCooldown = 0;
+    this.guard.reset();
     if (this.ctx && this.canvas) {
       this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
     }
@@ -324,15 +376,28 @@ export class CanvasFx {
       rings: this.rings.length,
       slashes: this.slashes.length,
       callouts: this.callouts.length,
+      edgePulses: this.edgePulses.length,
       feverIntensity: this.feverIntensity,
       vignetteIntensity: this.vignetteIntensity,
       hitStopActive: this.hitStopTimer > 0,
+      throttleScale: this.guard.scale,
       running: this.raf !== 0,
     };
   }
 
   private palette(): Palette {
     return PALETTES[this.theme] ?? PALETTES.washi;
+  }
+
+  private profile() {
+    return getEffectIntensityProfile(this.intensity);
+  }
+
+  private accentRgb(accent: FxAccent): string {
+    const pal = this.palette();
+    if (accent === 'vermilion') return pal.auraVermilionRgb;
+    if (accent === 'jade') return pal.jadeRgb;
+    return pal.auraGoldRgb;
   }
 
   private isUrgencyActive(): boolean {
@@ -347,6 +412,7 @@ export class CanvasFx {
       this.slashes.length > 0 ||
       this.callouts.length > 0 ||
       this.flashes.length > 0 ||
+      this.edgePulses.length > 0 ||
       this.feverActive ||
       this.feverIntensity > 0.001 ||
       this.isUrgencyActive() ||
@@ -401,14 +467,32 @@ export class CanvasFx {
     this.callouts.push(c);
   }
 
-  private spawnInkSplatter(x: number, y: number, count: number, color: string, speedBase: number, sizeBase: number) {
+  private pushEdgePulse(ep: EdgePulse) {
+    if (this.edgePulses.length >= MAX_EDGE_PULSES) {
+      this.edgePulses.shift();
+    }
+    this.edgePulses.push(ep);
+  }
+
+  private spawnInkSplatter(
+    x: number,
+    y: number,
+    count: number,
+    color: string,
+    speedBase: number,
+    sizeBase: number,
+    trailMax = 0,
+  ) {
     for (let i = 0; i < count; i++) {
       const angle = -Math.PI + Math.random() * Math.PI * 2;
       const speed = speedBase + Math.random() * (speedBase * 1.45);
       const isSatellite = i % 3 === 0;
+      const px = x + (Math.random() - 0.5) * 4;
+      const py = y + (Math.random() - 0.5) * 4;
+      const useTrail = trailMax > 0 && !isSatellite;
       this.pushParticle({
-        x: x + (Math.random() - 0.5) * 4,
-        y: y + (Math.random() - 0.5) * 4,
+        x: px,
+        y: py,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - 22,
         size: isSatellite ? sizeBase * 0.62 : sizeBase * (0.85 + Math.random() * 0.55),
@@ -424,6 +508,8 @@ export class CanvasFx {
         swayAmp: 0,
         gravity: 210,
         drag: 2.8,
+        trail: useTrail ? [{ x: px, y: py }] : undefined,
+        trailMax: useTrail ? trailMax : undefined,
       });
     }
   }
@@ -464,12 +550,48 @@ export class CanvasFx {
     }
   }
 
+  /** Small drifting washi-paper confetti petals on word completion. */
+  private spawnWashiConfetti(x: number, y: number, span: number, count: number, fever: boolean) {
+    if (count <= 0) return;
+    const pal = this.palette();
+    const colors = fever
+      ? [pal.gold, pal.goldLight, pal.vermilion, pal.paperLight]
+      : [pal.vermilion, pal.gold, pal.jade, pal.paperLight];
+    const spread = Math.max(48, span * 0.85);
+    for (let i = 0; i < count; i++) {
+      const primary = colors[i % colors.length];
+      const secondary = colors[(i + 1) % colors.length];
+      this.pushParticle({
+        x: x + (Math.random() - 0.5) * spread,
+        y: y + (Math.random() - 0.5) * 14,
+        vx: (Math.random() - 0.5) * 95,
+        vy: -58 - Math.random() * 68,
+        size: 3.0 + Math.random() * 2.2,
+        life: 0,
+        maxLife: 0.58 + Math.random() * 0.42,
+        color: primary,
+        secondaryColor: secondary,
+        kind: 'washi-confetti',
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 6.5,
+        tilt: Math.random() * Math.PI * 2,
+        tiltSpeed: 5.0 + Math.random() * 5.0,
+        swayPhase: Math.random() * Math.PI * 2,
+        swayAmp: 24 + Math.random() * 20,
+        gravity: 48,
+        drag: 1.35,
+      });
+    }
+  }
+
   burstKey(clientX: number, clientY: number, opts: { critical: boolean; fever: boolean; combo: number }) {
     if (this.level === 'off' || !this.canvas) return;
     const pt = this.toLocal(clientX, clientY);
     if (!pt) return;
     const pal = this.palette();
+    const prof = this.profile();
     const isFull = this.level === 'full';
+    const throttle = this.guard.scale;
     const primaryColor = opts.fever
       ? pal.gold
       : opts.critical
@@ -478,8 +600,12 @@ export class CanvasFx {
           ? pal.jade
           : pal.ink;
 
-    // 墨しぶき (ink splatter)
-    const inkCount = isFull ? (opts.critical ? 9 : opts.fever ? 6 : 5) : (opts.critical ? 3 : 2);
+    // 墨しぶき (ink splatter) — ~2x in vivid, with velocity trails
+    const baseInk = isFull ? (opts.critical ? 9 : opts.fever ? 6 : 5) : (opts.critical ? 3 : 2);
+    const inkCount = computeParticleCount(baseInk, this.intensity, throttle);
+    const trailMax = isFull && prof.trailLength > 0 && throttle >= 0.5
+      ? (throttle < 1 ? Math.max(2, Math.floor(prof.trailLength / 2)) : prof.trailLength)
+      : 0;
     this.spawnInkSplatter(
       pt.x,
       pt.y,
@@ -487,11 +613,13 @@ export class CanvasFx {
       opts.critical ? pal.vermilion : primaryColor,
       opts.critical ? 88 : 54,
       opts.critical ? 3.1 : 2.3,
+      trailMax,
     );
 
     // 金箔舞い (gold leaf flutter on FEVER or critical hits)
     if (opts.fever || opts.critical) {
-      const leafCount = isFull ? (opts.critical ? 5 : 3) : 1;
+      const baseLeaf = isFull ? (opts.critical ? 5 : 3) : 1;
+      const leafCount = computeParticleCount(baseLeaf, this.intensity, throttle);
       this.spawnGoldLeaf(pt.x, pt.y, leafCount, 14, 110, -85, -25, 0.42, 0.72);
     }
 
@@ -540,10 +668,11 @@ export class CanvasFx {
         this.flashes.push({
           x: pt.x,
           y: pt.y,
-          radius: 18,
+          radius: 18 * Math.min(1.4, prof.flashBrightness),
           color: pal.goldLight,
           life: 0,
           maxLife: 0.11,
+          brightness: prof.flashBrightness,
         });
         if (this.hitStopCooldown <= 0) {
           this.hitStopTimer = HIT_STOP_DURATION;
@@ -611,7 +740,9 @@ export class CanvasFx {
     const pt = this.toLocal(clientX, clientY);
     if (!pt) return;
     const pal = this.palette();
+    const prof = this.profile();
     const isFull = this.level === 'full';
+    const throttle = this.guard.scale;
     const color = opts.fever ? pal.gold : opts.clean ? pal.jade : pal.ink;
     const span = Math.max(84, width);
 
@@ -632,7 +763,8 @@ export class CanvasFx {
     }
 
     // 墨しぶき across the word
-    const inkCount = isFull ? (opts.clean ? 8 : 5) : 3;
+    const baseInk = isFull ? (opts.clean ? 8 : 5) : 3;
+    const inkCount = computeParticleCount(baseInk, this.intensity, throttle);
     for (let i = 0; i < inkCount; i++) {
       const px = pt.x + (Math.random() - 0.5) * Math.max(40, span * 0.78);
       this.pushParticle({
@@ -656,9 +788,15 @@ export class CanvasFx {
       });
     }
 
+    // 小さな花吹雪（和紙片）on word completion
+    const baseConfetti = isFull ? (opts.clean || opts.fever ? 6 : 4) : 2;
+    const confettiCount = Math.max(1, Math.round(baseConfetti * prof.confettiMultiplier * throttle));
+    this.spawnWashiConfetti(pt.x, pt.y, span, confettiCount, opts.fever);
+
     // 金箔舞い on clean or fever word clears
     if (opts.clean || opts.fever) {
-      const leafCount = isFull ? (opts.fever ? 10 : 6) : 2;
+      const baseLeaf = isFull ? (opts.fever ? 10 : 6) : 2;
+      const leafCount = computeParticleCount(baseLeaf, this.intensity, throttle);
       this.spawnGoldLeaf(pt.x, pt.y, leafCount, Math.max(44, span * 0.8), 96, -95, -30, 0.55, 0.9);
     }
 
@@ -677,19 +815,29 @@ export class CanvasFx {
     this.wake();
   }
 
-  burstMilestone(clientX: number, clientY: number, text: string, accent: FxAccent = 'gold') {
+  burstMilestone(
+    clientX: number,
+    clientY: number,
+    text: string,
+    accent: FxAccent = 'gold',
+    opts: { edgePulse?: boolean } = {},
+  ) {
     if (this.level === 'off' || !this.canvas) return;
     const pt = this.toLocal(clientX, clientY);
     if (!pt) return;
     const pal = this.palette();
+    const prof = this.profile();
     const color = pal[accent];
+    const isVivid = this.intensity !== 'standard';
+    const throttle = this.guard.scale;
 
     if (this.level === 'full') {
+      const radiusBoost = isVivid ? 1.25 : 1.0;
       this.pushRing({
         x: pt.x,
         y: pt.y,
         radius: 10,
-        maxRadius: 84,
+        maxRadius: 84 * radiusBoost,
         life: 0,
         maxLife: 0.48,
         delay: 0,
@@ -700,13 +848,26 @@ export class CanvasFx {
         x: pt.x,
         y: pt.y,
         radius: 8,
-        maxRadius: 58,
+        maxRadius: 58 * radiusBoost,
         life: 0,
         maxLife: 0.42,
         delay: 0.06,
         lineWidth: 1.6,
         color: pal.vermilion,
       });
+      if (isVivid || opts.edgePulse) {
+        this.pushRing({
+          x: pt.x,
+          y: pt.y,
+          radius: 12,
+          maxRadius: 118 * radiusBoost,
+          life: 0,
+          maxLife: 0.56,
+          delay: 0.1,
+          lineWidth: 2.0,
+          color: pal.goldLight,
+        });
+      }
       this.pushSlash({
         x: pt.x,
         y: pt.y,
@@ -720,9 +881,21 @@ export class CanvasFx {
         dryBrush: true,
       });
 
+      // Screen-edge light pulse for major milestones (50/100/200...) or vivid intensity
+      if (opts.edgePulse || isVivid) {
+        this.pushEdgePulse({
+          rgb: this.accentRgb(accent),
+          life: 0,
+          maxLife: 0.52,
+          brightness: prof.flashBrightness,
+        });
+      }
+
       // Radial sparks + drifting gold leaves
-      for (let i = 0; i < 12; i++) {
-        const angle = (Math.PI * 2 * i) / 12;
+      const sparkCount = computeParticleCount(12, this.intensity, throttle, 4);
+      const trailMax = prof.trailLength > 0 && throttle >= 0.5 ? prof.trailLength : 0;
+      for (let i = 0; i < sparkCount; i++) {
+        const angle = (Math.PI * 2 * i) / sparkCount;
         const speed = 95 + Math.random() * 110;
         this.pushParticle({
           x: pt.x,
@@ -742,9 +915,12 @@ export class CanvasFx {
           swayAmp: 0,
           gravity: 165,
           drag: 1.8,
+          trail: trailMax > 0 ? [{ x: pt.x, y: pt.y }] : undefined,
+          trailMax: trailMax > 0 ? trailMax : undefined,
         });
       }
-      this.spawnGoldLeaf(pt.x, pt.y, 10, 48, 150, -110, -20, 0.65, 1.05);
+      const leafCount = computeParticleCount(10, this.intensity, throttle, 2);
+      this.spawnGoldLeaf(pt.x, pt.y, leafCount, 48, 150, -110, -20, 0.65, 1.05);
     }
 
     this.pushCallout({
@@ -767,10 +943,10 @@ export class CanvasFx {
   }
 
   private frame = (now: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastT) / 1000));
+    const rawDt = Math.max(0.001, (now - this.lastT) / 1000);
     this.lastT = now;
 
-    this.step(dt);
+    this.step(rawDt);
 
     if (this.shouldKeepRunning()) {
       this.raf = requestAnimationFrame(this.frame);
@@ -782,6 +958,7 @@ export class CanvasFx {
   /** Advances simulation by dt seconds and renders one frame. */
   step(dt: number) {
     if (this.level === 'off') return;
+    this.guard.sample(dt);
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
 
     // Cooldown and micro hit-stop progression
@@ -807,9 +984,11 @@ export class CanvasFx {
 
     // FEVER ambient gold-leaf flutter
     if (this.feverActive && this.level === 'full' && simDt > 0 && this.width > 1) {
+      const prof = this.profile();
+      const spawnInterval = Math.max(0.04, 0.095 / (prof.particleMultiplier * this.guard.scale));
       this.leafAcc += simDt;
-      while (this.leafAcc >= 0.095) {
-        this.leafAcc -= 0.095;
+      while (this.leafAcc >= spawnInterval) {
+        this.leafAcc -= spawnInterval;
         const pal = this.palette();
         const isGoldLeaf = Math.random() < 0.72;
         if (isGoldLeaf) {
@@ -882,9 +1061,20 @@ export class CanvasFx {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, this.width, this.height);
 
-    // 1. FEVER background perimeter aura (kept subtle & border-anchored for prompt legibility)
+    // 1. FEVER background perimeter aura & slow pulsing glow
     if (this.feverIntensity > 0.001) {
       this.drawFeverAura(ctx);
+    }
+
+    // 1.5. Combo milestone screen-edge light pulses
+    for (let i = this.edgePulses.length - 1; i >= 0; i--) {
+      const ep = this.edgePulses[i];
+      ep.life += realDt;
+      if (ep.life >= ep.maxLife) {
+        this.edgePulses.splice(i, 1);
+        continue;
+      }
+      this.drawEdgePulse(ctx, ep);
     }
 
     // 2. Remaining <= 5s heartbeat vignette
@@ -905,7 +1095,7 @@ export class CanvasFx {
       const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
       grad.addColorStop(0, f.color);
       grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.globalAlpha = (1 - p) * 0.42;
+      ctx.globalAlpha = Math.min(0.85, (1 - p) * 0.42 * f.brightness);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
@@ -945,7 +1135,7 @@ export class CanvasFx {
       ctx.stroke();
     }
 
-    // 6. Particles (ink-drop, gold-leaf, spark)
+    // 6. Particles (ink-drop, gold-leaf, spark, washi-confetti)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life += simDt;
@@ -962,6 +1152,13 @@ export class CanvasFx {
       pt.y += pt.vy * simDt;
       pt.rot += pt.rotSpeed * simDt;
       pt.tilt += pt.tiltSpeed * simDt;
+
+      if (pt.trail && pt.trailMax && simDt > 0) {
+        pt.trail.push({ x: pt.x, y: pt.y });
+        if (pt.trail.length > pt.trailMax) {
+          pt.trail.shift();
+        }
+      }
 
       this.drawParticle(ctx, pt, p);
     }
@@ -988,11 +1185,67 @@ export class CanvasFx {
     ctx.restore();
   }
 
+  private drawEdgePulse(ctx: CanvasRenderingContext2D, ep: EdgePulse) {
+    const p = ep.life / ep.maxLife;
+    const envelope = p < 0.18 ? p / 0.18 : Math.pow(1 - (p - 0.18) / 0.82, 1.5);
+    const edgeAlpha = clamp(0.24 * envelope * ep.brightness, 0, 0.55);
+    if (edgeAlpha <= 0.002) return;
+
+    const bandX = Math.max(24, this.width * 0.12);
+    const bandY = Math.max(22, this.height * 0.18);
+    ctx.globalAlpha = 1;
+
+    const topGrad = ctx.createLinearGradient(0, 0, 0, bandY);
+    topGrad.addColorStop(0, `rgba(${ep.rgb}, ${edgeAlpha.toFixed(3)})`);
+    topGrad.addColorStop(1, `rgba(${ep.rgb}, 0)`);
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(0, 0, this.width, bandY);
+
+    const botGrad = ctx.createLinearGradient(0, this.height, 0, this.height - bandY);
+    botGrad.addColorStop(0, `rgba(${ep.rgb}, ${edgeAlpha.toFixed(3)})`);
+    botGrad.addColorStop(1, `rgba(${ep.rgb}, 0)`);
+    ctx.fillStyle = botGrad;
+    ctx.fillRect(0, this.height - bandY, this.width, bandY);
+
+    const leftGrad = ctx.createLinearGradient(0, 0, bandX, 0);
+    leftGrad.addColorStop(0, `rgba(${ep.rgb}, ${(edgeAlpha * 0.85).toFixed(3)})`);
+    leftGrad.addColorStop(1, `rgba(${ep.rgb}, 0)`);
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(0, 0, bandX, this.height);
+
+    const rightGrad = ctx.createLinearGradient(this.width, 0, this.width - bandX, 0);
+    rightGrad.addColorStop(0, `rgba(${ep.rgb}, ${(edgeAlpha * 0.85).toFixed(3)})`);
+    rightGrad.addColorStop(1, `rgba(${ep.rgb}, 0)`);
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(this.width - bandX, 0, bandX, this.height);
+  }
+
   private drawFeverAura(ctx: CanvasRenderingContext2D) {
     const pal = this.palette();
+    const prof = this.profile();
     const isFull = this.level === 'full';
     const breathe = isFull ? 0.82 + 0.18 * Math.sin(this.feverPhase) : 0.72;
-    const baseAlpha = (pal.isDark ? 0.2 : 0.14) * this.feverIntensity * breathe * (isFull ? 1 : 0.65);
+    const baseAlpha = clamp(
+      (pal.isDark ? 0.2 : 0.14) * this.feverIntensity * breathe * (isFull ? 1 : 0.65) * prof.flashBrightness,
+      0,
+      0.48,
+    );
+
+    // Slow pulsing ambient background glow during FEVER
+    if (isFull) {
+      const slowPulse = 0.62 + 0.38 * Math.sin(this.feverPhase * 0.55);
+      const centerAlpha = clamp(baseAlpha * 0.48 * slowPulse, 0, 0.24);
+      const cx = this.width * 0.5;
+      const cy = this.height * 0.52;
+      const radius = Math.max(80, Math.hypot(this.width, this.height) * 0.56);
+      const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      bgGrad.addColorStop(0, `rgba(${pal.auraGoldRgb}, ${centerAlpha.toFixed(3)})`);
+      bgGrad.addColorStop(0.55, `rgba(${pal.auraVermilionRgb}, ${(centerAlpha * 0.38).toFixed(3)})`);
+      bgGrad.addColorStop(1, `rgba(${pal.auraGoldRgb}, 0)`);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, this.width, this.height);
+    }
 
     // Bottom warm golden rising glow
     const bottomH = Math.max(36, this.height * 0.42);
@@ -1082,10 +1335,40 @@ export class CanvasFx {
   }
 
   private drawParticle(ctx: CanvasRenderingContext2D, pt: Particle, p: number) {
-    const alpha = pt.kind === 'gold-leaf'
+    const alpha = pt.kind === 'gold-leaf' || pt.kind === 'washi-confetti'
       ? (p < 0.12 ? p / 0.12 : 1 - (p - 0.12) / 0.88)
       : 1 - p;
+
+    // Velocity trail for vivid+ hit particles
+    if (pt.trail && pt.trail.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = pt.color;
+      ctx.lineWidth = Math.max(0.8, pt.size * 0.55 * (1 - p * 0.5));
+      ctx.globalAlpha = Math.max(0, alpha * 0.38);
+      ctx.beginPath();
+      ctx.moveTo(pt.trail[0].x, pt.trail[0].y);
+      for (let i = 1; i < pt.trail.length; i++) {
+        ctx.lineTo(pt.trail[i].x, pt.trail[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.globalAlpha = Math.max(0, alpha);
+
+    if (pt.kind === 'washi-confetti') {
+      const flip = Math.cos(pt.tilt);
+      const scaleY = Math.max(0.22, Math.abs(flip));
+      const w = pt.size * 1.65;
+      const h = pt.size * 1.1 * scaleY;
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(pt.rot);
+      ctx.fillStyle = flip >= 0 ? pt.color : (pt.secondaryColor ?? pt.color);
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.restore();
+      return;
+    }
 
     if (pt.kind === 'gold-leaf') {
       const flip = Math.cos(pt.tilt);

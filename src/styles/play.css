@@ -420,8 +420,8 @@
 
 @keyframes stage-miss-shake {
   0%, 100% { transform: translateX(0); }
-  30% { transform: translateX(-3px); }
-  70% { transform: translateX(3px); }
+  30% { transform: translateX(calc(-3px * var(--miss-shake-scale, 1))); }
+  70% { transform: translateX(calc(3px * var(--miss-shake-scale, 1))); }
 }
 
 @keyframes stage-word-punch {
@@ -574,12 +574,92 @@
   }
 }
 
+/* ---- T15 FEVER Pulsing Background Glow & Text Glow -------------------- */
+
+.stage-card.is-fever::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    color-mix(in srgb, var(--gold) 22%, transparent) 0%,
+    color-mix(in srgb, var(--accent) 10%, transparent) 45%,
+    transparent 74%
+  );
+  opacity: 0.55;
+  animation: fever-bg-pulse 3.2s ease-in-out infinite;
+}
+
+.stage-card.is-fever {
+  box-shadow:
+    var(--shadow-md),
+    0 0 22px color-mix(in srgb, var(--gold) 22%, transparent);
+}
+
+.stage-card.is-fever .word-display {
+  text-shadow: 0 0 14px color-mix(in srgb, var(--gold) 32%, transparent);
+}
+
+body[data-effect-intensity="vivid"] .stage-card.is-fever::before,
+body[data-effect-intensity="matsuri"] .stage-card.is-fever::before {
+  opacity: 0.85;
+  animation-duration: 2.6s;
+}
+
+body[data-effect-intensity="vivid"] .stage-card.is-fever,
+body[data-effect-intensity="matsuri"] .stage-card.is-fever {
+  box-shadow:
+    var(--shadow-md),
+    0 0 32px color-mix(in srgb, var(--gold) 36%, transparent);
+}
+
+body[data-effect-intensity="vivid"] .stage-card.is-fever .word-display,
+body[data-effect-intensity="matsuri"] .stage-card.is-fever .word-display {
+  text-shadow:
+    0 0 18px color-mix(in srgb, var(--gold) 52%, transparent),
+    0 0 6px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+body[data-effect-intensity="vivid"] .stage-card.is-fever .romaji-strip,
+body[data-effect-intensity="matsuri"] .stage-card.is-fever .romaji-strip {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--line));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--gold) 24%, transparent);
+}
+
+body[data-effect-intensity="vivid"] .stage-card.is-fever .ch-active,
+body[data-effect-intensity="matsuri"] .stage-card.is-fever .ch-active {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--gold) 60%, transparent);
+}
+
+.effects-off .stage-card.is-fever::before {
+  display: none;
+}
+
+.effects-off .stage-card.is-fever .word-display,
+.effects-off .stage-card.is-fever .ch-active {
+  text-shadow: none;
+}
+
+@keyframes fever-bg-pulse {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.88;
+    transform: scale(1.03);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .romaji-caret,
   .ch-done.is-just-typed,
   .word-display.is-word-enter,
   .lookahead-word.is-entering,
-  .passage-box.is-immersive .passage-curr.is-focus-shift {
+  .passage-box.is-immersive .passage-curr.is-focus-shift,
+  .stage-card.is-fever::before {
     transition: none !important;
     animation: none !important;
   }

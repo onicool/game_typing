@@ -8,6 +8,14 @@ import { createSettingsStore, isBoolean, isSpellingPreferences, isVolume } from 
 import { Audio, type SoundProfile } from '../fx/audio';
 import { ProceduralBgm, type BgmStyle } from '../fx/bgm';
 import { CanvasFx, type FxLevel, type ThemeName } from '../fx/canvas-fx';
+import {
+  EFFECT_INTENSITY_LABELS,
+  getEffectIntensityProfile,
+  isEffectIntensity,
+  isSelectableEffectIntensity,
+  SELECTABLE_EFFECT_INTENSITIES,
+  type EffectIntensity,
+} from '../fx/intensity';
 import { DialogFocus } from '../ui/dialog';
 import { TactileKeyboard, type KeyboardMode } from '../ui/keyboard';
 
@@ -86,7 +94,7 @@ export interface AppActions {
 
 export interface AppEventMap {
   'view:change': { view: ViewName };
-  'appearance:change': { theme: ThemeName; fxLevel: FxLevel };
+  'appearance:change': { theme: ThemeName; fxLevel: FxLevel; effectIntensity?: EffectIntensity };
   'settings:sync': void;
   'weakness:updated': { weakness: HomeWeakness | null };
   'run:finished': { view: CompletedRunView };
@@ -129,6 +137,7 @@ export const isSoundProfile = (v: unknown): v is SoundProfile =>
   v === 'tactile' || v === 'crystal' || v === 'typewriter' || v === 'minimal';
 export const isBgmStyle = (v: unknown): v is BgmStyle => v === 'off' || v === 'lofi' || v === 'drive';
 export const isFxLevel = (v: unknown): v is FxLevel => v === 'full' || v === 'subtle' || v === 'off';
+export { isEffectIntensity, isSelectableEffectIntensity };
 export const isHomeMode = (v: unknown): v is HomeMode =>
   v === 'score' || v === 'rush' || v === 'precision' || v === 'daily';
 export const isDurationSec = (v: unknown): v is 30 | 60 | 90 => v === 30 || v === 60 || v === 90;
@@ -170,6 +179,7 @@ export interface AppState {
   bgmStyle: BgmStyle;
   bgmVolume: number;
   fxLevel: FxLevel;
+  effectIntensity: EffectIntensity;
   readonly prefs: Record<string, string>;
 
   homeMode: HomeMode;
@@ -203,6 +213,7 @@ export const state: AppState = {
   bgmStyle: settings.get('kaida.bgmStyle', 'off', isBgmStyle),
   bgmVolume: settings.get('kaida.bgmVolume', 0.25, isVolume),
   fxLevel: settings.get('kaida.fxLevel', reducedMotion.matches ? 'subtle' : 'full', isFxLevel),
+  effectIntensity: settings.get('kaida.effectIntensity', 'standard', isSelectableEffectIntensity),
   prefs: settings.get('prefs', {}, isSpellingPreferences),
 
   homeMode: settings.get('kaida.mode', 'score', isHomeMode),
@@ -230,13 +241,16 @@ export const audio = new Audio();
 audio.enabled = state.soundEnabled;
 audio.setVolume(state.soundVolume);
 audio.profile = state.soundProfile;
+audio.setIntensity(state.effectIntensity);
 audio.onAvailabilityChange = () => syncSettingsUi();
 
 export const bgm = new ProceduralBgm();
 bgm.setStyle(state.bgmStyle);
 bgm.setVolume(state.bgmVolume);
+bgm.setEffectIntensity(state.effectIntensity);
 
 export const canvasFx = new CanvasFx();
+canvasFx.setIntensity(state.effectIntensity);
 export const keyboard = new TactileKeyboard();
 
 // ---- Global Appearance, Nav, Settings UI & Modals ----------------------
@@ -252,17 +266,69 @@ export function syncTopNav() {
 export function applyGlobalAppearance() {
   document.body.dataset.theme = state.theme;
   const effectiveFx: FxLevel = reducedMotion.matches && state.fxLevel === 'full' ? 'subtle' : state.fxLevel;
+  const effectiveIntensity: EffectIntensity =
+    reducedMotion.matches || effectiveFx === 'off' ? 'standard' : state.effectIntensity;
+  const intensityProfile = getEffectIntensityProfile(effectiveIntensity);
+
+  document.body.dataset.effectIntensity = effectiveIntensity;
+  root.style.setProperty('--miss-shake-scale', String(intensityProfile.shakeScale));
+  root.style.setProperty('--fx-flash-brightness', String(intensityProfile.flashBrightness));
   root.classList.toggle('effects-off', effectiveFx === 'off');
   root.classList.toggle('app-typing', state.currentView === 'play' && !state.openModal);
   canvasFx.setTheme(state.theme);
   canvasFx.setLevel(effectiveFx);
+  canvasFx.setIntensity(effectiveIntensity);
+  audio.setIntensity(state.effectIntensity);
+  bgm.setEffectIntensity(state.effectIntensity);
 
   const toggleBtn = $('theme-toggle');
   if (toggleBtn) {
     toggleBtn.textContent = state.theme === 'washi' ? '和紙 (明)' : '墨漆 (暗)';
   }
   syncTopNav();
-  appBus.emit('appearance:change', { theme: state.theme, fxLevel: effectiveFx });
+  appBus.emit('appearance:change', {
+    theme: state.theme,
+    fxLevel: effectiveFx,
+    effectIntensity: effectiveIntensity,
+  });
+}
+
+function ensureEffectIntensityControl() {
+  if (typeof document === 'undefined') return;
+  if ($('set-effect-intensity')) return;
+  const grid = document.querySelector('#settings-dialog .settings-grid');
+  if (!grid) return;
+
+  const row = document.createElement('div');
+  row.className = 'setting-row';
+  const buttons = SELECTABLE_EFFECT_INTENSITIES
+    .map(v => `<button type="button" data-val="${v}">${EFFECT_INTENSITY_LABELS[v]}</button>`)
+    .join('');
+  row.innerHTML = `
+    <div class="setting-label">
+      <strong>演出</strong>
+      <small>標準（現行相当）または派手（粒子・光・音の追加レイヤー）</small>
+    </div>
+    <div class="seg" id="set-effect-intensity">${buttons}</div>
+  `;
+
+  const fxRow = $('set-fx')?.closest('.setting-row');
+  if (fxRow && fxRow.parentElement === grid) {
+    grid.insertBefore(row, fxRow);
+  } else {
+    grid.appendChild(row);
+  }
+
+  row.querySelector('#set-effect-intensity')?.addEventListener('click', e => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-val]');
+    if (!btn) return;
+    const val = btn.dataset.val;
+    if (!isSelectableEffectIntensity(val)) return;
+    state.effectIntensity = val;
+    settings.set('kaida.effectIntensity', val);
+    applyGlobalAppearance();
+    syncSettingsUi();
+  });
 }
 
 export function syncSettingsUi() {
@@ -277,7 +343,9 @@ export function syncSettingsUi() {
   markSeg('set-kb', state.kbMode);
   markSeg('set-countdown', state.useCountdown ? '3sec' : 'instant');
   markSeg('set-sound-profile', state.soundProfile);
+  ensureEffectIntensityControl();
   markSeg('set-bgm-style', state.bgmStyle);
+  markSeg('set-effect-intensity', state.effectIntensity);
   markSeg('set-fx', state.fxLevel);
 
   const sToggle = $('sound-toggle');

@@ -1,3 +1,4 @@
+import { isMajorComboMilestone } from '../fx/intensity';
 import { StagePrompt } from '../ui/stage-prompt';
 import { Round } from '../game/round';
 import { comboLabel, comboMultiplier } from '../game/score';
@@ -517,11 +518,12 @@ export function handlePlayKeydown(e: KeyboardEvent, actions: AppActions) {
 
   if (out.feverActivated) {
     audio.feverStart();
-    canvasFx.burstMilestone(stripCx, stripCy - 18, 'FEVER TIME!', 'gold');
+    canvasFx.burstMilestone(stripCx, stripCy - 18, 'FEVER TIME!', 'gold', { edgePulse: true });
   } else if (out.comboMilestone !== null) {
     const tier = out.comboMilestone >= 100 ? 3 : out.comboMilestone >= 50 ? 2 : 1;
-    audio.comboMilestone(tier);
-    canvasFx.burstMilestone(stripCx, stripCy - 16, `${out.comboMilestone} CHAIN!`, 'vermilion');
+    const isMajor = isMajorComboMilestone(out.comboMilestone);
+    audio.comboMilestone(tier, { taiko: isMajor });
+    canvasFx.burstMilestone(stripCx, stripCy - 16, `${out.comboMilestone} CHAIN!`, 'vermilion', { edgePulse: isMajor });
   }
 
   if (out.wordDone) {
