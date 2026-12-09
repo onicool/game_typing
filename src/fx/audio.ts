@@ -26,16 +26,102 @@ const MASTER_GAIN = 0.62 / DEFAULT_VOLUME;
 const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
 const YO_SCALE = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99];
 
-const MISS_DUCK_GAIN = 0.32;
-const MISS_DUCK_ATTACK = 0.01;
-const MISS_DUCK_HOLD = 0.05;
-const MISS_DUCK_RELEASE = 0.22;
+/** Crisp keystroke attack (<= 5ms) and tight decay envelope bounds. */
+export const KEY_ATTACK_SEC = 0.002;
+export const NOISE_ATTACK_SEC = 0.0015;
+export const KEY_DECAY_RANGE_MS = { min: 100, max: 180 } as const;
+
+/** Pentatonic combo pitch-ladder steps (1 step per 10 combo, capped at +1 octave). */
+export const COMBO_LADDER_STEP_SIZE = 10;
+export const COMBO_LADDER_SEMITONES = [0, 2, 4, 7, 9, 12] as const;
+
+const VARIATION_PITCH_MIN = 0.98;
+const VARIATION_PITCH_SPAN = 0.04; // ±2%
+const VARIATION_GAIN_MIN = 0.90;
+const VARIATION_GAIN_SPAN = 0.20; // ±10%
+
+const SPEED_KPS_FLOOR = 2;
+const SPEED_KPS_CEIL = 12;
+const SPEED_MAX_GAIN_BOOST = 0.12;   // up to +12% (~+1.0dB, well within +3dB budget)
+const SPEED_MAX_CUTOFF_BOOST = 0.35; // up to +35% filter brightness
+
+const MISS_DUCK_GAIN = 0.45;
+const MISS_DUCK_ATTACK = 0.008;
+const MISS_DUCK_HOLD = 0.03;
+const MISS_DUCK_RELEASE = 0.14;
+
+export interface HitVariation {
+  pitch: number;
+  gain: number;
+}
+
+export interface SpeedModulation {
+  gainMultiplier: number;
+  cutoffMultiplier: number;
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0.5;
+  return Math.max(0, Math.min(1, value));
+}
 
 export function getComboHarmonyTier(combo: number, fever = false): 0 | 1 | 2 | 3 {
   if (fever || combo >= 50) return 3;
   if (combo >= 30) return 2;
   if (combo >= 15) return 1;
   return 0;
+}
+
+export function getComboPitchLadderStep(combo: number): number {
+  if (!Number.isFinite(combo) || combo <= 0) return 0;
+  return Math.min(COMBO_LADDER_SEMITONES.length - 1, Math.floor(combo / COMBO_LADDER_STEP_SIZE));
+}
+
+export function getComboPitchRatio(combo: number): number {
+  const step = getComboPitchLadderStep(combo);
+  const semitones = COMBO_LADDER_SEMITONES[step];
+  return 2 ** (semitones / 12);
+}
+
+/** Smoothly resets or glides the combo pitch ladder without jarring drops. */
+export function smoothPitchLadder(current: number, target: number, reset = false): number {
+  const safeCurrent = Number.isFinite(current) && current > 0 ? current : 1;
+  const safeTarget = Number.isFinite(target) && target > 0 ? target : 1;
+  if (!reset && safeTarget >= safeCurrent) return safeTarget;
+  const next = safeCurrent + (safeTarget - safeCurrent) * 0.45;
+  return Math.abs(next - safeTarget) < 0.005 ? safeTarget : next;
+}
+
+/** Per-hit micro-variation: pitch ±2%, volume ±10%. */
+export function computeHitVariation(
+  pitchRand = Math.random(),
+  gainRand = Math.random(),
+): HitVariation {
+  return {
+    pitch: VARIATION_PITCH_MIN + clamp01(pitchRand) * VARIATION_PITCH_SPAN,
+    gain: VARIATION_GAIN_MIN + clamp01(gainRand) * VARIATION_GAIN_SPAN,
+  };
+}
+
+/** Speed-linked gain and filter brightness modulation derived from KPS. */
+export function computeSpeedModulation(kps: number): SpeedModulation {
+  if (!Number.isFinite(kps) || kps <= SPEED_KPS_FLOOR) {
+    return { gainMultiplier: 1, cutoffMultiplier: 1 };
+  }
+  const t = Math.min(1, (kps - SPEED_KPS_FLOOR) / (SPEED_KPS_CEIL - SPEED_KPS_FLOOR));
+  return {
+    gainMultiplier: 1 + t * SPEED_MAX_GAIN_BOOST,
+    cutoffMultiplier: 1 + t * SPEED_MAX_CUTOFF_BOOST,
+  };
+}
+
+/** Smoothly estimates effective typing speed (KPS) from inter-keystroke intervals. */
+export function estimateKps(prevKps: number, dtSec: number): number {
+  const safePrev = Number.isFinite(prevKps) && prevKps > 0 ? prevKps : 0;
+  if (!Number.isFinite(dtSec) || dtSec <= 0) return safePrev;
+  if (dtSec > 1.2) return 0;
+  const instant = Math.min(20, 1 / Math.max(0.03, dtSec));
+  return safePrev === 0 ? instant : safePrev * 0.7 + instant * 0.3;
 }
 
 export class Audio {
@@ -50,6 +136,9 @@ export class Audio {
   private failed = false;
   private resuming: AudioContext | null = null;
   private lastHitAt = -Infinity;
+  private ladderRatio = 1;
+  private lastCombo = 0;
+  private estimatedKps = 0;
   onAvailabilityChange?: () => void;
 
   get unavailable(): boolean { return this.failed; }
@@ -134,14 +223,14 @@ export class Audio {
       this.duck.connect(this.master);
 
       const delay = ctx.createDelay(1);
-      delay.delayTime.value = 0.16;
+      delay.delayTime.value = 0.12;
       const fb = ctx.createGain();
-      fb.gain.value = 0.24;
+      fb.gain.value = 0.14;
       const tone = ctx.createBiquadFilter();
       tone.type = 'lowpass';
-      tone.frequency.value = 2600;
+      tone.frequency.value = 2400;
       this.delaySend = ctx.createGain();
-      this.delaySend.gain.value = 0.2;
+      this.delaySend.gain.value = 0.12;
       this.delaySend.connect(delay);
       delay.connect(tone);
       tone.connect(fb);
@@ -184,83 +273,107 @@ export class Audio {
     return this.enabled && this.volume > 0 && this.ctx?.state === 'running' ? this.ctx : null;
   }
 
-  keyHit(combo = 0, critical = false, fever = false) {
+  keyHit(combo = 0, critical = false, fever = false, kps?: number) {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
       const t = ctx.currentTime;
-      if (t - this.lastHitAt < 0.014 && !critical) return;
+      const dt = t - this.lastHitAt;
+      if (dt < 0.014 && !critical) return;
       this.lastHitAt = t;
-      const jitter = 0.97 + Math.random() * 0.06;
+
+      // Update effective typing speed (explicit KPS or interval-estimated)
+      if (typeof kps === 'number' && Number.isFinite(kps)) {
+        this.estimatedKps = Math.max(0, kps);
+      } else if (Number.isFinite(dt)) {
+        this.estimatedKps = estimateKps(this.estimatedKps, dt);
+      }
+
+      // Update pentatonic combo pitch ladder with smooth reset on break
+      const targetLadder = getComboPitchRatio(combo);
+      const comboDropped = combo < this.lastCombo;
+      this.ladderRatio = smoothPitchLadder(this.ladderRatio, targetLadder, comboDropped);
+      this.lastCombo = combo;
+
+      const variation = computeHitVariation();
+      const speed = computeSpeedModulation(this.estimatedKps);
       const tier = getComboHarmonyTier(combo, fever);
 
+      // Gentle pitch lift for percussive bodies so they rise without becoming shrill
+      const bodyPitch = variation.pitch * (1 + (this.ladderRatio - 1) * 0.22);
+      const gainScale = variation.gain * speed.gainMultiplier;
+      const bright = speed.cutoffMultiplier;
+
       if (this._profile === 'tactile') {
-        this.noiseBurst(t, 0.016, 2350 * jitter, 0.13, 'bandpass', 1400);
-        this.sweepVoice(t, 'sine', 190 * jitter, 108, 0.038, 0.10, 1800);
-        this.comboHarmony(t, combo, tier, fever, PENTA, 0.02, false);
+        // Click layer (subtle high attack) + Body layer (dominant mid-low resonance)
+        this.noiseBurst(t, 0.014, 2450 * variation.pitch * bright, 0.075 * gainScale, 'bandpass', 1400 * bright);
+        this.sweepVoice(t, 'sine', 215 * bodyPitch, 112 * bodyPitch, 0.115, 0.13 * gainScale, 1900 * bright);
+        this.comboHarmony(t, combo, tier, fever, PENTA, 0.02 * gainScale, false, this.ladderRatio, bright);
         if (critical) {
-          this.voice(t, 'triangle', 1318.51, 0.06, 0.045, 6500, true);
+          this.voice(t, 'triangle', 1318.51 * variation.pitch, 0.105, 0.042 * gainScale, 6500 * bright, false);
         }
       } else if (this._profile === 'crystal') {
         const idx = combo % PENTA.length;
-        const freq = PENTA[idx] * (critical || fever ? 1.5 : 1);
-        this.voice(t, 'sine', freq, 0.085, 0.075, 5500, true);
-        this.voice(t, 'triangle', freq * 2, 0.045, 0.018, 7000, false);
+        const freq = PENTA[idx] * variation.pitch * (1 + (this.ladderRatio - 1) * 0.35) * (critical || fever ? 1.25 : 1);
+        this.noiseBurst(t, 0.009, 5200 * variation.pitch * bright, 0.032 * gainScale, 'bandpass', 3000 * bright);
+        this.voice(t, 'sine', freq, 0.135, 0.082 * gainScale, 5500 * bright, true);
+        this.voice(t, 'triangle', freq * 2, 0.065, 0.02 * gainScale, 7000 * bright, false);
         if (tier >= 2) {
-          this.voice(t + 0.008, 'sine', freq * 1.5, 0.08, 0.028, 6200, true);
+          this.voice(t + 0.008, 'sine', freq * 1.5, 0.12, 0.026 * gainScale, 6200 * bright, true);
         }
         if (tier >= 3) {
-          this.voice(t + 0.016, 'triangle', freq * 1.25, 0.09, 0.024, 6800, true);
+          this.voice(t + 0.016, 'triangle', freq * 1.25, 0.125, 0.022 * gainScale, 6800 * bright, true);
         }
       } else if (this._profile === 'typewriter') {
-        this.noiseBurst(t, 0.02, 4100 * jitter, 0.16, 'bandpass', 2100);
-        this.sweepVoice(t, 'triangle', 980 * jitter, 520, 0.028, 0.075, 6000);
-        this.comboHarmony(t, combo, tier, fever, PENTA, 0.016, false);
-        if (critical) this.voice(t, 'sine', 1567.98, 0.05, 0.04, 7000, false);
+        this.noiseBurst(t, 0.016, 4100 * variation.pitch * bright, 0.095 * gainScale, 'bandpass', 2100 * bright);
+        this.sweepVoice(t, 'triangle', 980 * bodyPitch, 520 * bodyPitch, 0.11, 0.105 * gainScale, 5600 * bright);
+        this.comboHarmony(t, combo, tier, fever, PENTA, 0.016 * gainScale, false, this.ladderRatio, bright);
+        if (critical) this.voice(t, 'sine', 1567.98 * variation.pitch, 0.10, 0.038 * gainScale, 7000 * bright, false);
       } else if (this._profile === 'hyoshigi') {
-        this.hyoshigiClack(t, jitter, 1);
-        this.comboHarmony(t, combo, tier, fever, YO_SCALE, 0.022, true);
+        this.hyoshigiClack(t, bodyPitch, gainScale, bright);
+        this.comboHarmony(t, combo, tier, fever, YO_SCALE, 0.022 * gainScale, true, this.ladderRatio, bright);
         if (critical) {
-          this.voice(t, 'triangle', 1567.98, 0.065, 0.042, 6800, true);
+          this.voice(t, 'triangle', 1567.98 * variation.pitch, 0.11, 0.04 * gainScale, 6800 * bright, true);
         }
       } else if (this._profile === 'koto') {
         const idx = combo % YO_SCALE.length;
-        const freq = YO_SCALE[idx] * (fever ? 1.5 : 1);
-        this.noiseBurst(t, 0.01, 4200 * jitter, 0.065, 'bandpass', 2400);
-        this.pluckVoice(t, freq, 0.14, 0.085, true);
+        const freq = YO_SCALE[idx] * variation.pitch * (1 + (this.ladderRatio - 1) * 0.35) * (fever ? 1.25 : 1);
+        this.noiseBurst(t, 0.01, 4200 * variation.pitch * bright, 0.045 * gainScale, 'bandpass', 2400 * bright);
+        this.pluckVoice(t, freq, 0.15, 0.095 * gainScale, true, bright);
         if (tier >= 1) {
-          this.voice(t + 0.006, 'sine', freq * 2, 0.08, 0.022, 6500, true);
+          this.voice(t + 0.006, 'sine', freq * 2, 0.11, 0.022 * gainScale, 6500 * bright, true);
         }
         if (tier >= 2) {
-          this.pluckVoice(t + 0.012, freq * 1.5, 0.12, 0.036, true);
+          this.pluckVoice(t + 0.012, freq * 1.5, 0.13, 0.034 * gainScale, true, bright);
         }
         if (tier >= 3) {
-          this.voice(t + 0.02, 'triangle', freq * 3, 0.11, 0.022, 7400, true);
+          this.voice(t + 0.02, 'triangle', freq * 3, 0.12, 0.02 * gainScale, 7400 * bright, true);
         }
         if (critical) {
-          this.pluckVoice(t + 0.014, freq * 2, 0.15, 0.048, true);
+          this.pluckVoice(t + 0.014, freq * 2, 0.155, 0.044 * gainScale, true, bright);
         }
       } else if (this._profile === 'mech-linear') {
-        this.noiseBurst(t, 0.018, 1550 * jitter, 0.11, 'bandpass', 720);
-        this.sweepVoice(t, 'sine', 155 * jitter, 82, 0.044, 0.125, 1100);
-        this.sweepVoice(t, 'triangle', 460 * jitter, 240, 0.02, 0.038, 1800);
-        this.comboHarmony(t, combo, tier, fever, PENTA, 0.018, false);
+        this.noiseBurst(t, 0.014, 1750 * variation.pitch * bright, 0.07 * gainScale, 'bandpass', 780 * bright);
+        this.sweepVoice(t, 'sine', 170 * bodyPitch, 88 * bodyPitch, 0.12, 0.135 * gainScale, 1250 * bright);
+        this.sweepVoice(t, 'triangle', 460 * bodyPitch, 240 * bodyPitch, 0.055, 0.042 * gainScale, 1900 * bright);
+        this.comboHarmony(t, combo, tier, fever, PENTA, 0.018 * gainScale, false, this.ladderRatio, bright);
         if (critical) {
-          this.voice(t, 'triangle', 1174.66, 0.055, 0.04, 5800, true);
+          this.voice(t, 'triangle', 1174.66 * variation.pitch, 0.105, 0.038 * gainScale, 5800 * bright, false);
         }
       } else if (this._profile === 'mech-tactile') {
-        // Stage 1: crisp tactile bump
-        this.noiseBurst(t, 0.01, 3400 * jitter, 0.13, 'bandpass', 1900);
-        this.sweepVoice(t, 'triangle', 1450 * jitter, 760, 0.014, 0.055, 4500);
-        // Stage 2: resonant bottom-out thock
-        this.noiseBurst(t + 0.008, 0.016, 1750 * jitter, 0.10, 'bandpass', 900);
-        this.sweepVoice(t + 0.008, 'sine', 215 * jitter, 108, 0.036, 0.105, 1400);
-        this.comboHarmony(t, combo, tier, fever, PENTA, 0.02, false);
+        // Stage 1: crisp tactile bump (subtle high click)
+        this.noiseBurst(t, 0.01, 3400 * variation.pitch * bright, 0.08 * gainScale, 'bandpass', 1900 * bright);
+        this.sweepVoice(t, 'triangle', 1450 * bodyPitch, 760 * bodyPitch, 0.018, 0.05 * gainScale, 4500 * bright);
+        // Stage 2: resonant bottom-out thock (dominant mid-low body)
+        this.noiseBurst(t + 0.008, 0.014, 1750 * variation.pitch * bright, 0.06 * gainScale, 'bandpass', 900 * bright);
+        this.sweepVoice(t + 0.008, 'sine', 225 * bodyPitch, 112 * bodyPitch, 0.125, 0.125 * gainScale, 1500 * bright);
+        this.comboHarmony(t, combo, tier, fever, PENTA, 0.02 * gainScale, false, this.ladderRatio, bright);
         if (critical) {
-          this.voice(t, 'triangle', 1318.51, 0.06, 0.042, 6400, true);
+          this.voice(t, 'triangle', 1318.51 * variation.pitch, 0.105, 0.04 * gainScale, 6400 * bright, false);
         }
       } else {
-        this.sweepVoice(t, 'sine', 640 * jitter, 420, 0.022, 0.055, 2200);
+        // Legacy minimal profile: preserve understated, clean character
+        this.sweepVoice(t, 'sine', 640 * variation.pitch, 420 * variation.pitch, 0.022, 0.055 * variation.gain, 2200);
         if (tier >= 2) {
           const note = PENTA[combo % PENTA.length];
           this.voice(t, 'sine', note, 0.04, 0.014, 3600, false);
@@ -279,68 +392,82 @@ export class Audio {
       if (!ctx) return;
       const t = ctx.currentTime;
       if (this._profile === 'typewriter') {
-        this.voice(t, 'sine', 1760, 0.14, 0.06, 7000, true);
-        if (clean) this.voice(t + 0.035, 'sine', 2637.02, 0.16, 0.04, 8000, true);
+        if (clean) {
+          this.voice(t, 'sine', 1760, 0.12, 0.055, 7000, true);
+          this.voice(t + 0.036, 'sine', 2637.02, 0.145, 0.042, 8000, true);
+        } else {
+          this.voice(t, 'sine', 1318.51, 0.10, 0.042, 6200, false);
+          this.voice(t + 0.036, 'sine', 1760, 0.12, 0.038, 6800, false);
+        }
         return;
       }
       if (this._profile === 'hyoshigi') {
-        this.hyoshigiClack(t, 1, 0.85);
+        this.hyoshigiClack(t, 1, 0.82, 1);
         if (clean) {
-          this.hyoshigiClack(t + 0.06, 1.03, 0.95);
-          this.voice(t + 0.06, 'sine', 880, 0.16, 0.045, 6200, true);
-          if (fever) this.voice(t + 0.1, 'triangle', 1174.66, 0.18, 0.038, 7200, true);
+          this.hyoshigiClack(t + 0.055, 1.03, 0.9, 1.05);
+          this.voice(t + 0.055, 'sine', 659.25, 0.115, 0.042, 6000, true);
+          this.voice(t + 0.092, 'sine', 880, 0.145, 0.045, 6500, true);
+          if (fever) this.voice(t + 0.128, 'triangle', 1174.66, 0.155, 0.036, 7200, true);
         } else {
-          this.voice(t + 0.03, 'sine', 440, 0.10, 0.035, 3800, false);
+          this.voice(t + 0.028, 'sine', 440, 0.10, 0.034, 4200, false);
+          this.voice(t + 0.064, 'sine', 587.33, 0.115, 0.034, 4800, false);
         }
         return;
       }
       if (this._profile === 'koto') {
         if (clean) {
-          const notes = fever ? [440, 587.33, 659.25, 880] : [440, 587.33, 659.25];
-          notes.forEach((f, i) => this.pluckVoice(t + i * 0.032, f, 0.18, 0.06, true));
+          const notes = fever ? [587.33, 880, 1174.66] : [587.33, 880];
+          notes.forEach((f, i) => this.pluckVoice(t + i * 0.036, f, 0.155, 0.058, true));
         } else {
-          this.pluckVoice(t, 392.0, 0.13, 0.048, false);
-          this.pluckVoice(t + 0.038, 440.0, 0.14, 0.045, false);
+          this.pluckVoice(t, 392.0, 0.12, 0.045, false);
+          this.pluckVoice(t + 0.036, 493.88, 0.135, 0.044, false);
         }
         return;
       }
       if (this._profile === 'mech-linear' || this._profile === 'mech-tactile') {
-        this.noiseBurst(t, 0.02, this._profile === 'mech-tactile' ? 2800 : 1400, 0.10, 'bandpass', 800);
-        this.sweepVoice(t, 'sine', 165, 88, 0.045, 0.09, 1200);
+        this.noiseBurst(t, 0.016, this._profile === 'mech-tactile' ? 2800 : 1400, 0.065, 'bandpass', 800);
+        this.sweepVoice(t, 'sine', 165, 88, 0.095, 0.085, 1200);
       }
+      // Small ascending 2-note arpeggio for crisp word completion
       if (clean) {
-        this.voice(t, 'sine', 587.33, 0.11, 0.055, 5500, true);
-        this.voice(t + 0.04, 'sine', 880, 0.14, 0.055, 6500, true);
-        if (fever) this.voice(t + 0.08, 'triangle', 1174.66, 0.16, 0.04, 7500, true);
+        this.voice(t, 'sine', 587.33, 0.11, 0.052, 5600, true);
+        this.voice(t + 0.036, 'sine', 880, 0.14, 0.055, 6600, true);
+        if (fever) this.voice(t + 0.072, 'triangle', 1174.66, 0.155, 0.038, 7500, true);
       } else {
-        this.voice(t, 'sine', 440, 0.09, 0.042, 4200, false);
-        this.voice(t + 0.035, 'sine', 554.37, 0.10, 0.038, 4800, false);
+        this.voice(t, 'sine', 440, 0.10, 0.038, 4400, false);
+        this.voice(t + 0.036, 'sine', 587.33, 0.115, 0.038, 5000, false);
       }
     });
   }
 
+  /** Soft, short, low-register knock that never punishes or breaks typing flow. */
   miss() {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
       const t = ctx.currentTime;
+      this.ladderRatio = smoothPitchLadder(this.ladderRatio, 1, true);
+      this.lastCombo = 0;
       this.duckOnMiss(t);
-      this.noiseBurst(t, 0.045, 520, 0.11, 'lowpass', 240, true);
-      this.sweepVoice(t, 'triangle', 105, 62, 0.08, 0.10, 800, true);
+      this.noiseBurst(t, 0.024, 360, 0.042, 'lowpass', 160, true);
+      this.sweepVoice(t, 'sine', 128, 72, 0.055, 0.052, 420, true);
     });
   }
 
-  /** Hanko / rank-seal stamp SFX for result reveal and achievements. */
+  /** Hanko / rank-seal stamp SFX with a non-overlapping crisp sparkle accent. */
   stamp(heavy = false) {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
       const t = ctx.currentTime;
-      this.sweepVoice(t, 'sine', heavy ? 135 : 155, 48, 0.095, heavy ? 0.18 : 0.14, 600);
-      this.noiseBurst(t, 0.028, 880, heavy ? 0.16 : 0.13, 'bandpass', 320);
-      this.noiseBurst(t + 0.012, 0.018, 2200, 0.06, 'bandpass', 1200);
+      this.sweepVoice(t, 'sine', heavy ? 135 : 155, 48, 0.095, heavy ? 0.17 : 0.135, 600);
+      this.noiseBurst(t, 0.024, 880, heavy ? 0.14 : 0.11, 'bandpass', 320);
+      this.noiseBurst(t + 0.012, 0.016, 2200, 0.055, 'bandpass', 1200);
+      // High-register crisp sparkle offset after stamp impact so it never clashes
+      this.voice(t + 0.058, 'sine', 2093.0, 0.09, 0.03, 8200, true);
       if (heavy) {
-        this.voice(t + 0.015, 'triangle', 196, 0.24, 0.06, 1400, true);
+        this.voice(t + 0.015, 'triangle', 196, 0.22, 0.055, 1400, true);
+        this.voice(t + 0.088, 'triangle', 2637.02, 0.11, 0.028, 8800, true);
       }
     });
   }
@@ -351,11 +478,11 @@ export class Audio {
       const ctx = this.live();
       if (!ctx) return;
       const t = ctx.currentTime;
-      this.noiseBurst(t, 0.024, 5200, fatal ? 0.18 : 0.15, 'highpass', 1800, true);
-      this.sweepVoice(t, 'triangle', 180, 52, fatal ? 0.18 : 0.11, fatal ? 0.14 : 0.10, 900, true);
+      this.noiseBurst(t, 0.024, 5200, fatal ? 0.17 : 0.14, 'highpass', 1800, true);
+      this.sweepVoice(t, 'triangle', 180, 52, fatal ? 0.16 : 0.11, fatal ? 0.13 : 0.095, 900, true);
       const shards = fatal ? [2349.32, 1864.66, 1396.91, 987.77] : [2349.32, 1864.66, 1396.91];
       shards.forEach((f, i) => {
-        this.voice(t + 0.008 + i * 0.02, i % 2 === 0 ? 'triangle' : 'sine', f, 0.09 + i * 0.02, 0.048, 7600, true);
+        this.voice(t + 0.008 + i * 0.02, i % 2 === 0 ? 'triangle' : 'sine', f, 0.09 + i * 0.02, 0.045, 7600, true);
       });
     });
   }
@@ -368,19 +495,39 @@ export class Audio {
       const root = tier >= 3 ? 659.25 : tier >= 2 ? 587.33 : 523.25;
       const ratios = tier >= 3 ? [1, 1.25, 1.5, 2] : tier >= 2 ? [1, 1.25, 1.5, 1.875] : [1, 1.25, 1.5];
       ratios.forEach((r, i) => {
-        this.voice(t + i * 0.042, 'sine', root * r, 0.16, 0.05, 7000, true);
+        this.voice(t + i * 0.038, 'sine', root * r, 0.145, 0.046, 7000, true);
       });
+      // Short bright sparkle accent on milestone/title unlock
+      const sparkleAt = t + ratios.length * 0.038;
+      this.voice(sparkleAt, 'triangle', root * 3, 0.10, 0.028, 8600, true);
     });
   }
 
+  /** FEVER entry riser: ~300ms upward sweep + blooming chord. */
   feverStart() {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
       const t = ctx.currentTime;
-      [523.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
-        this.voice(t + i * 0.03, 'triangle', f, 0.28, 0.052, 7500, true);
+      // 300ms upward riser sweep + airy noise swell
+      this.sweepVoice(t, 'sine', 261.63, 1046.5, 0.30, 0.048, 6500);
+      this.noiseBurst(t, 0.28, 700, 0.032, 'bandpass', 4600);
+      // Blooming major chord landing near the peak of the riser
+      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+        this.voice(t + 0.15 + i * 0.03, i % 2 === 0 ? 'triangle' : 'sine', f, 0.22, 0.042, 7600, true);
       });
+    });
+  }
+
+  /** FEVER exit cue: short descending sweep to punctuate the transition cleanly. */
+  feverEnd() {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      this.sweepVoice(t, 'sine', 783.99, 392.0, 0.16, 0.042, 4200);
+      this.voice(t + 0.02, 'triangle', 659.25, 0.11, 0.034, 4800, false);
+      this.voice(t + 0.075, 'sine', 523.25, 0.135, 0.032, 4200, false);
     });
   }
 
@@ -400,9 +547,9 @@ export class Audio {
       if (!ctx) return;
       const t = ctx.currentTime;
       if (step === 0) {
-        [523.25, 659.25, 783.99].forEach((f, i) => this.voice(t + i * 0.025, 'sine', f, 0.2, 0.06, 6500, true));
+        [523.25, 659.25, 783.99].forEach((f, i) => this.voice(t + i * 0.025, 'sine', f, 0.18, 0.058, 6500, true));
       } else {
-        this.sweepVoice(t, 'sine', 680, 520, 0.055, 0.07, 3000);
+        this.sweepVoice(t, 'sine', 680, 520, 0.055, 0.068, 3000);
       }
     });
   }
@@ -414,7 +561,7 @@ export class Audio {
       const t = ctx.currentTime;
       const notes = isNewRecord ? [523.25, 659.25, 783.99, 1046.5] : [440, 554.37, 659.25];
       notes.forEach((f, i) => {
-        this.voice(t + i * 0.055, 'sine', f, 0.28, 0.055, 7000, true);
+        this.voice(t + i * 0.055, 'sine', f, 0.24, 0.052, 7000, true);
       });
     });
   }
@@ -427,17 +574,18 @@ export class Audio {
       const t = ctx.currentTime;
       const prev = this.lastHitAt;
       this.lastHitAt = -Infinity;
-      this.keyHit(12, false, false);
-      setTimeout(() => this.keyHit(16, true, false), 90);
+      this.keyHit(12, false, false, 6);
+      setTimeout(() => this.keyHit(16, true, false, 7), 90);
       setTimeout(() => this.wordClear(true, false), 190);
       if (t < prev) this.lastHitAt = prev;
     });
   }
 
-  private hyoshigiClack(t: number, jitter: number, scale: number) {
-    this.noiseBurst(t, 0.014, 3100 * jitter, 0.14 * scale, 'bandpass', 1700);
-    this.sweepVoice(t, 'triangle', 1380 * jitter, 1290 * jitter, 0.045, 0.095 * scale, 4200);
-    this.voice(t, 'sine', 2680 * jitter, 0.032, 0.052 * scale, 6200, true);
+  private hyoshigiClack(t: number, pitchScale: number, gainScale: number, bright: number) {
+    // Subtle high click + dominant wooden body resonance
+    this.noiseBurst(t, 0.012, 3200 * pitchScale * bright, 0.08 * gainScale, 'bandpass', 1700 * bright);
+    this.sweepVoice(t, 'triangle', 1380 * pitchScale, 1260 * pitchScale, 0.11, 0.115 * gainScale, 4200 * bright);
+    this.voice(t, 'sine', 2680 * pitchScale, 0.055, 0.048 * gainScale, 6200 * bright, false);
   }
 
   private comboHarmony(
@@ -448,26 +596,29 @@ export class Audio {
     scale: readonly number[],
     baseVol: number,
     waVoicing: boolean,
+    ladderRatio = 1,
+    bright = 1,
   ) {
     if (tier === 0) return;
-    const note = scale[combo % scale.length] * (fever ? 1.5 : 1);
+    const ladderLift = 1 + (ladderRatio - 1) * 0.5;
+    const note = scale[combo % scale.length] * ladderLift * (fever ? 1.25 : 1);
     if (tier === 1) {
-      this.voice(t, 'sine', note, 0.045, baseVol, 4800, false);
+      this.voice(t, 'sine', note, 0.10, baseVol, 4800 * bright, false);
       return;
     }
     if (tier === 2) {
-      this.voice(t, 'sine', note, 0.055, baseVol * 1.1, 5200, true);
-      this.voice(t + 0.008, 'triangle', note * 1.5, 0.05, baseVol * 0.72, 5800, true);
+      this.voice(t, 'sine', note, 0.11, baseVol * 1.1, 5200 * bright, false);
+      this.voice(t + 0.008, 'triangle', note * 1.5, 0.105, baseVol * 0.72, 5800 * bright, false);
       return;
     }
     const ratios = waVoicing ? [1, 1.5, 2] : [1, 1.25, 1.5];
-    const peak = fever ? baseVol * 1.5 : baseVol * 1.2;
+    const peak = fever ? baseVol * 1.35 : baseVol * 1.15;
     ratios.forEach((r, i) => {
-      this.voice(t + i * 0.007, i === 1 ? 'triangle' : 'sine', note * r, 0.065, peak * (i === 0 ? 1 : 0.72), 6200, true);
+      this.voice(t + i * 0.007, i === 1 ? 'triangle' : 'sine', note * r, 0.12, peak * (i === 0 ? 1 : 0.72), 6200 * bright, fever);
     });
   }
 
-  private pluckVoice(t: number, freq: number, dur: number, vol: number, send = true) {
+  private pluckVoice(t: number, freq: number, dur: number, vol: number, send = true, bright = 1) {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
     o.type = 'sawtooth';
@@ -475,16 +626,16 @@ export class Audio {
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
     f.Q.value = 2.2;
-    f.frequency.setValueAtTime(Math.min(7200, freq * 6.5), t);
+    f.frequency.setValueAtTime(Math.min(8400, freq * 6.5 * bright), t);
     f.frequency.exponentialRampToValueAtTime(Math.max(240, freq * 1.6), t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.003);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + KEY_ATTACK_SEC);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(f).connect(g).connect(this.duck);
     if (send) g.connect(this.delaySend);
     o.start(t);
-    o.stop(t + dur + 0.03);
+    o.stop(t + dur + 0.02);
   }
 
   private voice(t: number, type: OscillatorType, freq: number, dur: number, vol: number, cutoff: number, send = false) {
@@ -494,15 +645,15 @@ export class Audio {
     o.frequency.value = freq;
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = cutoff;
+    f.frequency.value = Math.min(12000, cutoff);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol, t + 0.004);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + KEY_ATTACK_SEC);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(f).connect(g).connect(this.duck);
     if (send) g.connect(this.delaySend);
     o.start(t);
-    o.stop(t + dur + 0.03);
+    o.stop(t + dur + 0.02);
   }
 
   private sweepVoice(
@@ -522,10 +673,11 @@ export class Audio {
     o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
     const f = ctx.createBiquadFilter();
     f.type = 'lowpass';
-    f.frequency.value = cutoff;
+    f.frequency.value = Math.min(12000, cutoff);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + KEY_ATTACK_SEC);
+    g.gain.exponentialRampToValueAtTime(0.001, t + Math.max(KEY_ATTACK_SEC + 0.005, dur));
     o.connect(f).connect(g).connect(bypassDuck ? this.master : this.duck);
     o.start(t);
     o.stop(t + dur + 0.02);
@@ -545,11 +697,12 @@ export class Audio {
     src.buffer = this.noise;
     const f = ctx.createBiquadFilter();
     f.type = type;
-    f.frequency.setValueAtTime(freq, t);
-    if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+    f.frequency.setValueAtTime(Math.min(12000, freq), t);
+    if (sweepTo) f.frequency.exponentialRampToValueAtTime(Math.max(40, Math.min(12000, sweepTo)), t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + NOISE_ATTACK_SEC);
+    g.gain.exponentialRampToValueAtTime(0.001, t + Math.max(NOISE_ATTACK_SEC + 0.004, dur));
     src.connect(f).connect(g).connect(bypassDuck ? this.master : this.duck);
     src.start(t, Math.random() * 0.25);
     src.stop(t + dur + 0.02);

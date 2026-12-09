@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Audio, getComboHarmonyTier, SOUND_PROFILES } from './audio';
+import {
+  Audio,
+  COMBO_LADDER_SEMITONES,
+  computeHitVariation,
+  computeSpeedModulation,
+  estimateKps,
+  getComboHarmonyTier,
+  getComboPitchLadderStep,
+  getComboPitchRatio,
+  KEY_ATTACK_SEC,
+  KEY_DECAY_RANGE_MS,
+  NOISE_ATTACK_SEC,
+  smoothPitchLadder,
+  SOUND_PROFILES,
+} from './audio';
 
 const originalAudioContext = (globalThis as { AudioContext?: unknown }).AudioContext;
 
@@ -193,6 +207,7 @@ describe('KAIDA audio synthesizer', () => {
     audio.keyHit(5, true, true);
     audio.stamp(true);
     audio.lifeBreak(true);
+    audio.feverEnd();
     expect(ctx.createOscillator).not.toHaveBeenCalled();
 
     ctx.state = 'running';
@@ -200,10 +215,12 @@ describe('KAIDA audio synthesizer', () => {
     audio.keyHit(5, false, false);
     audio.stamp();
     audio.lifeBreak();
+    audio.feverEnd();
     audio.enabled = true;
     audio.setVolume(0);
     audio.wordClear(true, false);
     audio.miss();
+    audio.feverEnd();
     expect(ctx.createOscillator).not.toHaveBeenCalled();
   });
 
@@ -253,10 +270,154 @@ describe('KAIDA audio synthesizer', () => {
       audio.lifeBreak(true);
       audio.comboMilestone(2);
       audio.feverStart();
+      audio.feverEnd();
       audio.timeExtend();
       audio.countdown(3);
       audio.finish(true);
     }).not.toThrow();
     expect(audio.unavailable).toBe(true);
+  });
+
+  describe('T4 v2 exhilaration logic', () => {
+    it('enforces crisp attack <= 5ms and tight decay bounds (100-180ms)', () => {
+      expect(KEY_ATTACK_SEC).toBeGreaterThan(0);
+      expect(KEY_ATTACK_SEC).toBeLessThanOrEqual(0.005);
+      expect(NOISE_ATTACK_SEC).toBeGreaterThan(0);
+      expect(NOISE_ATTACK_SEC).toBeLessThanOrEqual(0.005);
+      expect(KEY_DECAY_RANGE_MS.min).toBe(100);
+      expect(KEY_DECAY_RANGE_MS.max).toBe(180);
+    });
+
+    it('steps combo pitch ladder every 10 hits on a pentatonic scale and resets smoothly', () => {
+      expect(getComboPitchLadderStep(-5)).toBe(0);
+      expect(getComboPitchLadderStep(Number.NaN)).toBe(0);
+      expect(getComboPitchLadderStep(0)).toBe(0);
+      expect(getComboPitchLadderStep(9)).toBe(0);
+      expect(getComboPitchLadderStep(10)).toBe(1);
+      expect(getComboPitchLadderStep(29)).toBe(2);
+      expect(getComboPitchLadderStep(30)).toBe(3);
+      expect(getComboPitchLadderStep(40)).toBe(4);
+      expect(getComboPitchLadderStep(50)).toBe(5);
+      expect(getComboPitchLadderStep(120)).toBe(COMBO_LADDER_SEMITONES.length - 1);
+
+      // Ratios increase strictly per step and cap at +1 octave (2.0)
+      let prev = 0;
+      for (let step = 0; step < COMBO_LADDER_SEMITONES.length; step++) {
+        const ratio = getComboPitchRatio(step * 10);
+        expect(ratio).toBeCloseTo(2 ** (COMBO_LADDER_SEMITONES[step] / 12), 6);
+        expect(ratio).toBeGreaterThan(prev);
+        prev = ratio;
+      }
+      expect(getComboPitchRatio(50)).toBeCloseTo(2, 6);
+
+      // Ascending tracks target directly; reset/drop glides smoothly down toward 1.0
+      expect(smoothPitchLadder(1, 1.5, false)).toBe(1.5);
+      let current = 2.0;
+      const firstReset = smoothPitchLadder(current, 1.0, true);
+      expect(firstReset).toBeLessThan(current);
+      expect(firstReset).toBeGreaterThan(1.0);
+      for (let i = 0; i < 12; i++) current = smoothPitchLadder(current, 1.0, true);
+      expect(current).toBe(1.0);
+    });
+
+    it('bounds per-hit micro-variation to pitch ±2% and gain ±10%', () => {
+      const low = computeHitVariation(0, 0);
+      expect(low.pitch).toBeCloseTo(0.98, 6);
+      expect(low.gain).toBeCloseTo(0.90, 6);
+
+      const mid = computeHitVariation(0.5, 0.5);
+      expect(mid.pitch).toBeCloseTo(1.0, 6);
+      expect(mid.gain).toBeCloseTo(1.0, 6);
+
+      const high = computeHitVariation(1, 1);
+      expect(high.pitch).toBeCloseTo(1.02, 6);
+      expect(high.gain).toBeCloseTo(1.10, 6);
+
+      // Out-of-range inputs are clamped safely
+      const clampedLow = computeHitVariation(-3, -1);
+      expect(clampedLow.pitch).toBeCloseTo(0.98, 6);
+      expect(clampedLow.gain).toBeCloseTo(0.90, 6);
+
+      const clampedHigh = computeHitVariation(4, 2);
+      expect(clampedHigh.pitch).toBeCloseTo(1.02, 6);
+      expect(clampedHigh.gain).toBeCloseTo(1.10, 6);
+    });
+
+    it('scales gain and filter cutoff monotonically with typing speed (KPS) within +3dB', () => {
+      expect(computeSpeedModulation(0)).toEqual({ gainMultiplier: 1, cutoffMultiplier: 1 });
+      expect(computeSpeedModulation(2)).toEqual({ gainMultiplier: 1, cutoffMultiplier: 1 });
+      expect(computeSpeedModulation(Number.NaN)).toEqual({ gainMultiplier: 1, cutoffMultiplier: 1 });
+
+      const mid = computeSpeedModulation(7);
+      const fast = computeSpeedModulation(12);
+      const ultra = computeSpeedModulation(20);
+
+      expect(mid.gainMultiplier).toBeGreaterThan(1);
+      expect(fast.gainMultiplier).toBeGreaterThan(mid.gainMultiplier);
+      expect(ultra.gainMultiplier).toBeCloseTo(fast.gainMultiplier, 6);
+      // Peak speed gain boost stays comfortably under +3dB (1.4125x)
+      expect(fast.gainMultiplier).toBeLessThanOrEqual(1.15);
+
+      expect(mid.cutoffMultiplier).toBeGreaterThan(1);
+      expect(fast.cutoffMultiplier).toBeGreaterThan(mid.cutoffMultiplier);
+      expect(ultra.cutoffMultiplier).toBeCloseTo(fast.cutoffMultiplier, 6);
+
+      // Interval-based KPS estimator rises on rapid hits and resets on long pauses
+      const k1 = estimateKps(0, 0.1); // 10 KPS
+      expect(k1).toBeCloseTo(10, 4);
+      const k2 = estimateKps(k1, 0.1);
+      expect(k2).toBeCloseTo(10, 4);
+      expect(estimateKps(k2, 1.5)).toBe(0);
+    });
+
+    it('keeps click layer softer than body layer and miss softer than hit', () => {
+      const { ctx } = install();
+      const audio = new Audio();
+      audio.ensure();
+      audio.profile = 'tactile';
+
+      const gainsBeforeHit = ctx.createGain.mock.results.length;
+      audio.keyHit(0, false, false, 4);
+      const hitGainNodes = ctx.createGain.mock.results.slice(gainsBeforeHit).map(r => r.value);
+      expect(hitGainNodes.length).toBe(2); // [0]=click noise, [1]=body sweep
+      const clickPeak = (hitGainNodes[0].gain.linearRampToValueAtTime.mock.calls[0] as [number, number])[0];
+      const bodyPeak = (hitGainNodes[1].gain.linearRampToValueAtTime.mock.calls[0] as [number, number])[0];
+      expect(clickPeak).toBeLessThan(bodyPeak);
+
+      const gainsBeforeMiss = ctx.createGain.mock.results.length;
+      audio.miss();
+      const missGainNodes = ctx.createGain.mock.results.slice(gainsBeforeMiss).map(r => r.value);
+      const missPeaks = missGainNodes.map(
+        n => (n.gain.linearRampToValueAtTime.mock.calls[0] as [number, number])[0],
+      );
+      const missMax = Math.max(...missPeaks);
+      expect(missMax).toBeLessThan(bodyPeak * 0.6);
+    });
+
+    it('synthesizes FEVER riser on feverStart and descending punctuation on feverEnd', () => {
+      const { ctx } = install();
+      const audio = new Audio();
+      audio.ensure();
+
+      const oscBeforeStart = ctx.createOscillator.mock.calls.length;
+      const bufBeforeStart = ctx.createBufferSource.mock.calls.length;
+      audio.feverStart();
+      // 1 upward sweep oscillator + 5 chord voices, plus 1 airy riser noise burst
+      expect(ctx.createOscillator.mock.calls.length - oscBeforeStart).toBe(6);
+      expect(ctx.createBufferSource.mock.calls.length - bufBeforeStart).toBe(1);
+      const riserOsc = ctx.createOscillator.mock.results[oscBeforeStart].value;
+      const startFreq = (riserOsc.frequency.setValueAtTime.mock.calls[0] as [number, number])[0];
+      const [endFreq, endTime] = riserOsc.frequency.exponentialRampToValueAtTime.mock.calls[0] as [number, number];
+      expect(endFreq).toBeGreaterThan(startFreq);
+      expect(endTime - ctx.currentTime).toBeCloseTo(0.3, 4);
+
+      const oscBeforeEnd = ctx.createOscillator.mock.calls.length;
+      audio.feverEnd();
+      expect(ctx.createOscillator.mock.calls.length - oscBeforeEnd).toBe(3);
+      const fallOsc = ctx.createOscillator.mock.results[oscBeforeEnd].value;
+      const fallStart = (fallOsc.frequency.setValueAtTime.mock.calls[0] as [number, number])[0];
+      const [fallEnd] = fallOsc.frequency.exponentialRampToValueAtTime.mock.calls[0] as [number, number];
+      expect(fallEnd).toBeLessThan(fallStart);
+    });
   });
 });
