@@ -263,4 +263,88 @@ describe('CanvasFx (T1 kinetic Japanese modern dojo FX)', () => {
     expect(fx.getStats().rings).toBeLessThanOrEqual(16);
     expect(fx.getStats().slashes).toBeLessThanOrEqual(18);
   });
+
+  describe('T15 intensity scaling, trails, edge pulse, confetti & frame-drop throttling', () => {
+    it('roughly doubles hit particles and draws velocity trails in vivid mode', () => {
+      installRafStub();
+      const { canvas: c1 } = createMockCanvas();
+      const stdFx = new CanvasFx();
+      stdFx.mount(c1);
+      stdFx.setIntensity('standard');
+      stdFx.burstKey(200, 120, { critical: false, fever: false, combo: 5 });
+      const stdCount = stdFx.getStats().particles;
+
+      const { canvas: c2, ctx: vividCtx } = createMockCanvas();
+      const vividFx = new CanvasFx();
+      vividFx.mount(c2);
+      vividFx.setIntensity('vivid');
+      vividFx.burstKey(200, 120, { critical: false, fever: false, combo: 5 });
+      const vividCount = vividFx.getStats().particles;
+
+      expect(vividCount).toBe(stdCount * 2);
+
+      // Stepping records trail points and renders stroke lines
+      vividFx.step(0.016);
+      vividFx.step(0.016);
+      expect(vividCtx.lineTo).toHaveBeenCalled();
+      expect(vividCtx.stroke).toHaveBeenCalled();
+    });
+
+    it('triggers 3-ring ripple and screen-edge light pulse on major milestones', () => {
+      installRafStub();
+      const { canvas, ctx } = createMockCanvas(800, 360);
+      const fx = new CanvasFx();
+      fx.mount(canvas);
+      fx.setIntensity('vivid');
+
+      fx.burstMilestone(400, 180, '100 CHAIN!', 'vermilion', { edgePulse: true });
+      expect(fx.getStats().rings).toBe(3);
+      expect(fx.getStats().edgePulses).toBe(1);
+
+      fx.step(0.016);
+      expect(ctx.createLinearGradient).toHaveBeenCalled();
+
+      // Pulse expires cleanly after maxLife
+      for (let i = 0; i < 40; i++) fx.step(0.016);
+      expect(fx.getStats().edgePulses).toBe(0);
+    });
+
+    it('spawns washi confetti on word completion and scales with vivid intensity', () => {
+      installRafStub();
+      const { canvas: c1 } = createMockCanvas();
+      const stdFx = new CanvasFx();
+      stdFx.mount(c1);
+      stdFx.setIntensity('standard');
+      stdFx.burstWord(320, 160, 160, { clean: false, fever: false, label: '+50' });
+      const stdParticles = stdFx.getStats().particles;
+
+      const { canvas: c2 } = createMockCanvas();
+      const vividFx = new CanvasFx();
+      vividFx.mount(c2);
+      vividFx.setIntensity('vivid');
+      vividFx.burstWord(320, 160, 160, { clean: false, fever: false, label: '+50' });
+      const vividParticles = vividFx.getStats().particles;
+
+      // Standard has ink(5) + confetti(4) = 9; vivid doubles both to 18
+      expect(stdParticles).toBe(9);
+      expect(vividParticles).toBe(18);
+    });
+
+    it('automatically throttles particle spawn counts when sustained frame drops occur', () => {
+      installRafStub();
+      const { canvas } = createMockCanvas();
+      const fx = new CanvasFx();
+      fx.mount(canvas);
+      fx.setIntensity('vivid');
+
+      // Trigger sustained frame drops (>28ms x 3)
+      fx.step(0.04);
+      fx.step(0.04);
+      fx.step(0.04);
+      expect(fx.getStats().throttleScale).toBe(0.5);
+
+      fx.burstKey(200, 120, { critical: false, fever: false, combo: 5 });
+      expect(fx.getStats().particles).toBe(5); // 5 * 2.0 * 0.5 = 5
+    });
+  });
 });

@@ -1,5 +1,7 @@
 /** Tactile Web Audio synthesizer for KAIDA typing SFX. */
 
+import { getEffectIntensityProfile, type EffectIntensity } from './intensity';
+
 export type SoundProfile =
   | 'tactile'
   | 'crystal'
@@ -133,6 +135,7 @@ export class Audio {
   private _enabled = true;
   private _volume = DEFAULT_VOLUME;
   private _profile: SoundProfile = 'tactile';
+  private _intensity: EffectIntensity = 'standard';
   private failed = false;
   private resuming: AudioContext | null = null;
   private lastHitAt = -Infinity;
@@ -162,6 +165,9 @@ export class Audio {
 
   get profile(): SoundProfile { return this._profile; }
   set profile(p: SoundProfile) { this._profile = p; }
+
+  get intensity(): EffectIntensity { return this._intensity; }
+  setIntensity(intensity: EffectIntensity) { this._intensity = intensity; }
 
   /** Must be called from a user gesture (click or keydown). */
   ensure() {
@@ -383,6 +389,12 @@ export class Audio {
           this.voice(t + 0.01, 'sine', note * 1.5, 0.05, 0.012, 4200, true);
         }
       }
+
+      // T15: 3rd subtle high-register shimmer layer when effect intensity is vivid/matsuri
+      const sfxLayerGain = getEffectIntensityProfile(this._intensity).sfxLayerGain;
+      if (sfxLayerGain > 0 && this._profile !== 'minimal') {
+        this.shimmerLayer(t, combo, fever, variation.pitch, gainScale * sfxLayerGain, bright);
+      }
     });
   }
 
@@ -487,7 +499,7 @@ export class Audio {
     });
   }
 
-  comboMilestone(tier: number) {
+  comboMilestone(tier: number, opts?: { taiko?: boolean }) {
     this.play(() => {
       const ctx = this.live();
       if (!ctx) return;
@@ -500,6 +512,12 @@ export class Audio {
       // Short bright sparkle accent on milestone/title unlock
       const sparkleAt = t + ratios.length * 0.038;
       this.voice(sparkleAt, 'triangle', root * 3, 0.10, 0.028, 8600, true);
+
+      // T15: Short single wadaiko accent on major combo milestones (50/100/200...) in vivid+
+      const sfxLayerGain = getEffectIntensityProfile(this._intensity).sfxLayerGain;
+      if (sfxLayerGain > 0 && (opts?.taiko ?? tier >= 2)) {
+        this.taikoAccent(t, sfxLayerGain);
+      }
     });
   }
 
@@ -579,6 +597,28 @@ export class Audio {
       setTimeout(() => this.wordClear(true, false), 190);
       if (t < prev) this.lastHitAt = prev;
     });
+  }
+
+  /** T15: Subtle high-register shimmer layer (3rd layer over T4 v2 click+body in vivid+). */
+  private shimmerLayer(
+    t: number,
+    combo: number,
+    fever: boolean,
+    pitchVar: number,
+    gainScale: number,
+    bright: number,
+  ) {
+    const baseFreq = PENTA[combo % PENTA.length] * 4 * pitchVar * (fever ? 1.12 : 1);
+    const freq = Math.min(6400, baseFreq);
+    const vol = Math.min(0.028, (fever ? 0.02 : 0.014) * gainScale);
+    this.voice(t, 'sine', freq, 0.06, vol, 9500 * bright, false);
+  }
+
+  /** T15: Compact single wadaiko hit for major combo milestones. */
+  private taikoAccent(t: number, gainScale: number) {
+    const scale = Math.min(1.4, gainScale);
+    this.sweepVoice(t, 'sine', 142, 54, 0.145, 0.14 * scale, 520);
+    this.noiseBurst(t, 0.018, 860, 0.075 * scale, 'bandpass', 300);
   }
 
   private hyoshigiClack(t: number, pitchScale: number, gainScale: number, bright: number) {

@@ -254,4 +254,37 @@ describe('ProceduralBgm', () => {
 
     bgm.stop();
   });
+
+  it('adds shime-daiko percussion layer during FEVER in vivid mode while leaving standard unchanged', () => {
+    vi.useFakeTimers();
+
+    const runBar = (effectIntensity: 'standard' | 'vivid', intensity: number) => {
+      const ctx = mockDevice();
+      (globalThis as { AudioContext?: unknown }).AudioContext = vi.fn(function () { return ctx; });
+      const bgm = new ProceduralBgm();
+      bgm.setStyle('drive');
+      bgm.setEffectIntensity(effectIntensity);
+      bgm.setIntensity(intensity);
+      bgm.start();
+      const barMs = Math.ceil((60 / bgm.bpm) * 4 * 1000);
+      advanceAudio(ctx, barMs);
+      bgm.stop();
+      return {
+        osc: ctx.createOscillator.mock.calls.length,
+        noise: ctx.createBufferSource.mock.calls.length,
+      };
+    };
+
+    // Non-FEVER (stage 2): vivid does not add shime-daiko layer
+    const stdStage2 = runBar('standard', 0.6);
+    const vivStage2 = runBar('vivid', 0.6);
+    expect(vivStage2.osc).toBe(stdStage2.osc);
+    expect(vivStage2.noise).toBe(stdStage2.noise);
+
+    // FEVER (stage 3): vivid adds shime-daiko percussion layer (extra osc + snap noise)
+    const stdFever = runBar('standard', 1.0);
+    const vivFever = runBar('vivid', 1.0);
+    expect(vivFever.osc).toBeGreaterThan(stdFever.osc);
+    expect(vivFever.noise).toBeGreaterThan(stdFever.noise);
+  });
 });

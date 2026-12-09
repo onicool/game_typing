@@ -1,5 +1,7 @@
 /** Procedural Web Audio lookahead groove synthesizer for KAIDA. */
 
+import { getEffectIntensityProfile, type EffectIntensity } from './intensity';
+
 export type BgmStyle = 'off' | 'lofi' | 'drive' | 'zen';
 export type BgmStage = 0 | 1 | 2 | 3;
 
@@ -89,6 +91,7 @@ export class ProceduralBgm {
   private _style: BgmStyle = 'off';
   private _volume = DEFAULT_BGM_VOL;
   private _intensity = 0;
+  private _effectIntensity: EffectIntensity = 'standard';
   private playing = false;
   private paused = false;
   private failed = false;
@@ -101,6 +104,7 @@ export class ProceduralBgm {
   get style(): BgmStyle { return this._style; }
   get volume(): number { return this._volume; }
   get intensity(): number { return this._intensity; }
+  get effectIntensity(): EffectIntensity { return this._effectIntensity; }
   get stage(): BgmStage { return computeStage(this._intensity); }
   get bpm(): number { return this._style === 'off' ? 0 : STYLE_BPM[this._style]; }
   get unavailable(): boolean { return this.failed; }
@@ -129,6 +133,11 @@ export class ProceduralBgm {
 
   setIntensity(level: number) {
     this._intensity = Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
+    this.updateFilter();
+  }
+
+  setEffectIntensity(intensity: EffectIntensity) {
+    this._effectIntensity = intensity;
     this.updateFilter();
   }
 
@@ -219,7 +228,8 @@ export class ProceduralBgm {
     try {
       const base = this._style === 'drive' ? 2400 : this._style === 'zen' ? 1600 : 1200;
       const boost = this._style === 'drive' ? 2600 : this._style === 'zen' ? 2200 : 1400;
-      this.filter.frequency.setTargetAtTime(base + this._intensity * boost, this.ctx.currentTime, 0.08);
+      const energyScale = getEffectIntensityProfile(this._effectIntensity).bgmEnergyScale;
+      this.filter.frequency.setTargetAtTime(base + this._intensity * boost * energyScale, this.ctx.currentTime, 0.08);
     } catch { /* ignore scheduling fault */ }
   }
 
@@ -428,6 +438,17 @@ export class ProceduralBgm {
         }
       }
     }
+
+    // T15: FEVER shime-daiko percussion layer when effect intensity is vivid/matsuri
+    const energyScale = getEffectIntensityProfile(this._effectIntensity).bgmEnergyScale;
+    if (stage >= 3 && energyScale > 1) {
+      const percGain = Math.min(0.22, 0.12 * energyScale);
+      if (s === 2 || s === 6 || s === 10 || s === 14) {
+        this.shimeDaiko(t, percGain);
+      } else if (bar === 3 && s === 15) {
+        this.shimeDaiko(t, percGain * 1.15);
+      }
+    }
   }
 
   private padTone(t: number, freq: number, dur: number, vol: number) {
@@ -595,6 +616,36 @@ export class ProceduralBgm {
     src.connect(bp).connect(g).connect(this.master);
     src.start(t, Math.random() * 0.1);
     src.stop(t + dur + 0.01);
+  }
+
+  /** T15: Crisp taut shime-daiko percussion synthesis for FEVER vivid+ layer. */
+  private shimeDaiko(t: number, vol: number) {
+    const ctx = this.ctx!;
+    // High-tension drumhead body
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(340, t);
+    o.frequency.exponentialRampToValueAtTime(192, t + 0.055);
+    const gBody = ctx.createGain();
+    gBody.gain.setValueAtTime(vol, t);
+    gBody.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+    o.connect(gBody).connect(this.master);
+    o.start(t);
+    o.stop(t + 0.09);
+
+    // Crisp bachi stick snap
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2600;
+    if (bp.Q) bp.Q.value = 3.5;
+    const gSnap = ctx.createGain();
+    gSnap.gain.setValueAtTime(vol * 0.55, t);
+    gSnap.gain.exponentialRampToValueAtTime(0.001, t + 0.018);
+    src.connect(bp).connect(gSnap).connect(this.master);
+    src.start(t, Math.random() * 0.08);
+    src.stop(t + 0.025);
   }
 
   private hat(t: number, dur: number, vol: number) {
