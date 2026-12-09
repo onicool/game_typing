@@ -382,3 +382,18 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- T13 Analytics Model Reference Line ------------------------------- */
+
+.trend-model-median-line {
+  stroke: var(--ink-muted);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 4;
+  opacity: 0.48;
+}
+
+.trend-model-median-label {
+  font-size: 9.5px;
+  fill: var(--ink-muted);
+  opacity: 0.78;
+}
