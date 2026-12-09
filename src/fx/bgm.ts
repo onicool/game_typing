@@ -92,6 +92,7 @@ export class ProceduralBgm {
   private _volume = DEFAULT_BGM_VOL;
   private _intensity = 0;
   private _effectIntensity: EffectIntensity = 'standard';
+  private _finalSprint = false;
   private playing = false;
   private paused = false;
   private failed = false;
@@ -105,6 +106,7 @@ export class ProceduralBgm {
   get volume(): number { return this._volume; }
   get intensity(): number { return this._intensity; }
   get effectIntensity(): EffectIntensity { return this._effectIntensity; }
+  get finalSprint(): boolean { return this._finalSprint; }
   get stage(): BgmStage { return computeStage(this._intensity); }
   get bpm(): number { return this._style === 'off' ? 0 : STYLE_BPM[this._style]; }
   get unavailable(): boolean { return this.failed; }
@@ -138,6 +140,12 @@ export class ProceduralBgm {
 
   setEffectIntensity(intensity: EffectIntensity) {
     this._effectIntensity = intensity;
+    this.updateFilter();
+  }
+
+  /** T12: Enables extra festival finale layer during the last 10 seconds of Matsuri mode. */
+  setFinalSprint(active: boolean) {
+    this._finalSprint = active;
     this.updateFilter();
   }
 
@@ -204,6 +212,7 @@ export class ProceduralBgm {
   stop() {
     this.playing = false;
     this.paused = false;
+    this._finalSprint = false;
     this.stopTimer();
     this.clearBeatTimers();
     this.rampMaster();
@@ -447,6 +456,21 @@ export class ProceduralBgm {
         this.shimeDaiko(t, percGain);
       } else if (bar === 3 && s === 15) {
         this.shimeDaiko(t, percGain * 1.15);
+      }
+    }
+
+    // T12: Matsuri final-10s festival climax layer (taiko drive + high festival flute arp + hyoshigi)
+    if (this._finalSprint && this._effectIntensity === 'matsuri') {
+      const matsuriNotes = [587.33, 659.25, 783.99, 880.0, 1174.66, 1318.51, 1174.66, 880.0];
+      if (s % 2 === 0) {
+        this.shimeDaiko(t, 0.14);
+      }
+      if (s % 4 === 0 || s === 14) {
+        this.woodPerc(t, 0.024, 0.048);
+      }
+      if (s % 2 === 1) {
+        const note = matsuriNotes[(Math.floor(s / 2) + bar * 2) % matsuriNotes.length];
+        this.padTone(t, note, stepDur * 1.5, 0.032);
       }
     }
   }

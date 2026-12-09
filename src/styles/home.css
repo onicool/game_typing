@@ -1,43 +1,200 @@
 /* ---- Home View -------------------------------------------------------- */
 
-.home-hero {
-  display: grid;
-  grid-template-columns: 1.35fr 0.95fr;
-  gap: 1.75rem;
-  align-items: center;
-  padding: 1.75rem 2rem;
+.home-hero-compact {
+  padding: 1.5rem 1.75rem;
   background: var(--bg-elev);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.home-hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.15rem;
 }
 
 .home-title {
-  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  font-size: clamp(1.5rem, 2.7vw, 2.1rem);
   font-weight: 900;
   line-height: 1.2;
   letter-spacing: -0.02em;
-  margin: 0.2rem 0 0.65rem;
-}
-
-.home-lead {
-  color: var(--ink-soft);
-  font-size: 0.96rem;
-  margin: 0 0 1.25rem;
-  max-width: 50ch;
-}
-
-.home-cta-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.85rem;
+  margin: 0.15rem 0 0;
 }
 
 .start-hint {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   color: var(--ink-muted);
+}
+
+.home-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.9rem;
+}
+
+.home-choice {
+  text-align: left;
+  padding: 1.25rem 1.35rem;
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+.home-choice:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+.home-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.home-choice.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.home-choice.is-primary:hover {
+  border-color: var(--accent);
+  filter: brightness(1.05);
+}
+.home-choice.is-primary .home-choice-tag {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--accent-ink);
+}
+.home-choice.is-primary .home-choice-desc {
+  color: var(--accent-ink);
+  opacity: 0.9;
+}
+
+.home-choice.is-daily:hover {
+  border-color: var(--gold);
+}
+.home-choice.is-daily .home-choice-tag {
+  background: var(--gold-soft);
+  color: var(--ink);
+}
+
+.home-choice.is-vocab:hover {
+  border-color: var(--jade);
+}
+.home-choice.is-vocab .home-choice-tag {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+
+.home-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.home-choice-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0.14rem 0.48rem;
+  border-radius: 5px;
+  background: var(--bg-elev);
+  color: var(--ink-soft);
+}
+.home-choice-arrow {
+  font-size: 1.05rem;
+  font-weight: 700;
+  opacity: 0.75;
+}
+.home-choice-title {
+  font-size: 1.45rem;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.home-choice-desc {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+/* ---- Home Details Accordion ------------------------------------------- */
+
+.home-details {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: 1.5rem;
+  overflow: hidden;
+}
+
+.home-details-summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 1rem 1.35rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  user-select: none;
+  transition: background-color 0.16s ease;
+}
+.home-details-summary::-webkit-details-marker {
+  display: none;
+}
+.home-details-summary:hover {
+  background: var(--bg-recess);
+}
+.home-details-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.home-details-summary-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+}
+.home-details-title {
+  font-size: 0.98rem;
+  font-weight: 900;
+}
+
+.home-details-chevron::before {
+  content: '開く ＋';
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.home-details[open] .home-details-chevron::before {
+  content: '閉じる −';
+}
+
+.home-details-body {
+  padding: 0 1.35rem 1.35rem;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-top: 1.25rem;
+}
+
+.home-details-body .mode-panel,
+.home-details-body .weakness-callout {
+  margin-bottom: 0;
 }
 
 .profile-summary {
@@ -53,7 +210,7 @@
 
 .profile-stats {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 0.6rem 1rem;
 }
 .profile-stat small {
@@ -78,7 +235,7 @@
 
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 0.65rem;
   margin-bottom: 1rem;
 }
@@ -131,6 +288,13 @@
   gap: 0.75rem;
   padding-top: 0.9rem;
   border-top: 1px solid var(--line);
+}
+
+.rule-strip-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
 }
 
 .weakness-callout {
@@ -224,6 +388,39 @@
   color: var(--ink-soft);
 }
 
+.home-prefs-panel {
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.25rem;
+}
+
+.home-prefs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.home-pref-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.home-pref-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.home-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  padding-top: 0.25rem;
+}
+
 /* ---- Drills View ------------------------------------------------------ */
 
 .drills-wrap {
@@ -286,8 +483,10 @@
 }
 
 @media (max-width: 860px) {
-  .home-hero { grid-template-columns: 1fr; padding: 1.25rem; }
+  .home-hero-compact { padding: 1.25rem; }
+  .home-choices { grid-template-columns: 1fr; }
   .mode-tabs { grid-template-columns: repeat(2, 1fr); }
+  .profile-stats { grid-template-columns: repeat(2, 1fr); }
 }
 
 @media (max-width: 640px) {
@@ -302,7 +501,7 @@
   border-radius: var(--radius-lg);
   padding: 1.15rem 1.35rem;
   box-shadow: var(--shadow-sm);
-  margin-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
 }
 
 .mission-grid {
@@ -385,4 +584,44 @@
   .mission-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---- T12 Matsuri Mode Card -------------------------------------------- */
+
+.mode-tab-matsuri {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--line));
+  background: linear-gradient(
+    145deg,
+    var(--bg-recess) 0%,
+    color-mix(in srgb, var(--gold) 12%, var(--bg-recess)) 100%
+  );
+}
+.mode-tab-matsuri[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 4px 16px color-mix(in srgb, var(--gold) 24%, transparent);
+}
+.mode-tab-matsuri .mode-tab-tag {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.mode-tab-best {
+  margin-top: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed color-mix(in srgb, var(--gold) 35%, var(--line));
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+}
+.mode-tab-best b {
+  color: var(--gold);
+}
+
+@media (max-width: 1080px) {
+  .mode-tabs { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 860px) {
+  .mode-tabs { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .mode-tabs { grid-template-columns: 1fr; }
 }

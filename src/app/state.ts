@@ -37,7 +37,7 @@ export function renderRankSeal(grade: string, title: string, accent: string, lar
 
 // ---- Core App Types ----------------------------------------------------
 
-export type HomeMode = 'score' | 'rush' | 'precision' | 'daily';
+export type HomeMode = 'score' | 'rush' | 'precision' | 'daily' | 'matsuri';
 export type PrecisionPreset = '15w3l' | '30w3l' | '15w1l';
 export type ViewName = 'home' | 'play' | 'result' | 'drills' | 'analytics' | 'vocab';
 export type ModalId = 'pause-dialog' | 'settings-dialog';
@@ -53,6 +53,7 @@ export interface ActiveRunConfig {
   wordLimit?: number;
   seed?: number;
   isDaily?: boolean;
+  isMatsuri?: boolean;
   drillId?: string;
   focusTarget?: string | null;
   source?: PatchSource;
@@ -65,6 +66,8 @@ export interface CompletedRunView {
   elapsedMs: number;
   saveStatus: 'persistent' | 'memory' | 'saving';
   profileUpdate: ProfileUpdateResult;
+  matsuriPreviousBest?: number | null;
+  matsuriIsNewRecord?: boolean;
 }
 
 export interface CachedAnalyticsReport {
@@ -139,7 +142,9 @@ export const isBgmStyle = (v: unknown): v is BgmStyle => v === 'off' || v === 'l
 export const isFxLevel = (v: unknown): v is FxLevel => v === 'full' || v === 'subtle' || v === 'off';
 export { isEffectIntensity, isSelectableEffectIntensity };
 export const isHomeMode = (v: unknown): v is HomeMode =>
-  v === 'score' || v === 'rush' || v === 'precision' || v === 'daily';
+  v === 'score' || v === 'rush' || v === 'precision' || v === 'daily' || v === 'matsuri';
+export const isMatsuriBest = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0;
 export const isDurationSec = (v: unknown): v is 30 | 60 | 90 => v === 30 || v === 60 || v === 90;
 export const isPrecisionPreset = (v: unknown): v is PrecisionPreset =>
   v === '15w3l' || v === '30w3l' || v === '15w1l';
@@ -188,6 +193,7 @@ export interface AppState {
   precisionPreset: PrecisionPreset;
 
   profile: ProfileState;
+  matsuriBestScore: number;
 
   currentView: ViewName;
   openModal: ModalId | null;
@@ -222,6 +228,7 @@ export const state: AppState = {
   precisionPreset: settings.get('kaida.precisionPreset', '15w3l', isPrecisionPreset),
 
   profile: loadProfile(),
+  matsuriBestScore: Math.floor(settings.get('kaida.matsuriBest', 0, isMatsuriBest)),
 
   currentView: 'home',
   openModal: null,
@@ -265,9 +272,11 @@ export function syncTopNav() {
 
 export function applyGlobalAppearance() {
   document.body.dataset.theme = state.theme;
+  const isMatsuriPlay = state.currentView === 'play' && Boolean(state.activeConfig?.isMatsuri);
+  const targetIntensity: EffectIntensity = isMatsuriPlay ? 'matsuri' : state.effectIntensity;
   const effectiveFx: FxLevel = reducedMotion.matches && state.fxLevel === 'full' ? 'subtle' : state.fxLevel;
   const effectiveIntensity: EffectIntensity =
-    reducedMotion.matches || effectiveFx === 'off' ? 'standard' : state.effectIntensity;
+    reducedMotion.matches || effectiveFx === 'off' ? 'standard' : targetIntensity;
   const intensityProfile = getEffectIntensityProfile(effectiveIntensity);
 
   document.body.dataset.effectIntensity = effectiveIntensity;
@@ -278,8 +287,8 @@ export function applyGlobalAppearance() {
   canvasFx.setTheme(state.theme);
   canvasFx.setLevel(effectiveFx);
   canvasFx.setIntensity(effectiveIntensity);
-  audio.setIntensity(state.effectIntensity);
-  bgm.setEffectIntensity(state.effectIntensity);
+  audio.setIntensity(targetIntensity);
+  bgm.setEffectIntensity(targetIntensity);
 
   const toggleBtn = $('theme-toggle');
   if (toggleBtn) {
@@ -373,4 +382,15 @@ export function showModal(id: ModalId | null) {
   state.openModal = id;
   dialogs.show(id ? $(id) : null, origin);
   applyGlobalAppearance();
+}
+
+export function recordMatsuriBestScore(score: number): { previousBest: number | null; isNewRecord: boolean } {
+  const safeScore = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+  const previousBest = state.matsuriBestScore > 0 ? state.matsuriBestScore : null;
+  const isNewRecord = safeScore > 0 && safeScore > state.matsuriBestScore;
+  if (isNewRecord) {
+    state.matsuriBestScore = safeScore;
+    settings.set('kaida.matsuriBest', safeScore);
+  }
+  return { previousBest, isNewRecord };
 }
