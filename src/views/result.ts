@@ -1,5 +1,6 @@
 import { type RoundResult } from '../game/round';
 import { evaluateRank } from '../game/rank';
+import { evaluateMatsuriScore } from '../fx/matsuri';
 import { $, appMain, esc, renderRankSeal, state, type AppActions } from '../app/state';
 
 export function buildResultCoach(res: RoundResult): string {
@@ -31,11 +32,14 @@ export function renderResult(actions: AppActions) {
     actions.navigateHome();
     return;
   }
-  const { config, result, elapsedMs, saveStatus, profileUpdate } = state.lastResultView;
+  const { config, result, elapsedMs, saveStatus, profileUpdate, matsuriPreviousBest, matsuriIsNewRecord } = state.lastResultView;
+  const isMatsuri = Boolean(config.isMatsuri);
+  const matsuriEval = isMatsuri ? evaluateMatsuriScore(result.score) : null;
   const rankEval = evaluateRank(result.keysPerSec, result.accuracy);
   const failed = result.outcome === 'failed';
-  const prevBest = profileUpdate.previousBest;
-  const scoreDelta = prevBest ? result.score - prevBest.score : null;
+  const prevBestScore = isMatsuri ? (matsuriPreviousBest ?? null) : (profileUpdate.previousBest?.score ?? null);
+  const scoreDelta = prevBestScore !== null ? result.score - prevBestScore : null;
+  const isNewRecord = isMatsuri ? Boolean(matsuriIsNewRecord) : profileUpdate.isNewRecord;
 
   const focusTarget = result.slowBigram?.pair ?? result.missedKey?.key ?? null;
   const missedWords = result.missedWords;
@@ -75,7 +79,7 @@ export function renderResult(actions: AppActions) {
       <section class="result-hero">
         <div class="result-rank-col">
           ${renderRankSeal(failed ? '敗' : rankEval.grade, failed ? 'ライフ消滅' : rankEval.title, failed ? 'muted' : rankEval.accent, true)}
-          ${profileUpdate.isNewRecord ? '<span class="new-record-badge">NEW RECORD!</span>' : ''}
+          ${isNewRecord ? '<span class="new-record-badge">NEW RECORD!</span>' : ''}
         </div>
 
         <div class="result-metrics">
@@ -116,6 +120,17 @@ export function renderResult(actions: AppActions) {
           </div>
         </div>
       </section>
+
+      ${matsuriEval ? `
+        <div class="matsuri-eval-banner accent-${esc(matsuriEval.accent)}" id="matsuri-eval-banner">
+          <div class="matsuri-eval-head">
+            <span class="matsuri-tier-badge">${esc(matsuriEval.label)}</span>
+            <strong>祭モード評価</strong>
+            ${matsuriEval.nextLabel ? `<span class="small muted mono">次の「${esc(matsuriEval.nextLabel)}」まであと ${matsuriEval.pointsToNext.toLocaleString()}点</span>` : '<span class="small muted mono">最高位到達！</span>'}
+          </div>
+          <p class="matsuri-eval-comment">${esc(matsuriEval.comment)}</p>
+        </div>
+      ` : ''}
 
       ${milestonesHtml}
 

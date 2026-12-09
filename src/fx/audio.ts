@@ -36,6 +36,8 @@ export const KEY_DECAY_RANGE_MS = { min: 100, max: 180 } as const;
 /** Pentatonic combo pitch-ladder steps (1 step per 10 combo, capped at +1 octave). */
 export const COMBO_LADDER_STEP_SIZE = 10;
 export const COMBO_LADDER_SEMITONES = [0, 2, 4, 7, 9, 12] as const;
+/** T12 Matsuri extended pitch-ladder steps (1 step per 10 combo, extended to +2 octaves). */
+export const MATSURI_COMBO_LADDER_SEMITONES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24] as const;
 
 const VARIATION_PITCH_MIN = 0.98;
 const VARIATION_PITCH_SPAN = 0.04; // ±2%
@@ -74,14 +76,16 @@ export function getComboHarmonyTier(combo: number, fever = false): 0 | 1 | 2 | 3
   return 0;
 }
 
-export function getComboPitchLadderStep(combo: number): number {
+export function getComboPitchLadderStep(combo: number, matsuri = false): number {
   if (!Number.isFinite(combo) || combo <= 0) return 0;
-  return Math.min(COMBO_LADDER_SEMITONES.length - 1, Math.floor(combo / COMBO_LADDER_STEP_SIZE));
+  const table = matsuri ? MATSURI_COMBO_LADDER_SEMITONES : COMBO_LADDER_SEMITONES;
+  return Math.min(table.length - 1, Math.floor(combo / COMBO_LADDER_STEP_SIZE));
 }
 
-export function getComboPitchRatio(combo: number): number {
-  const step = getComboPitchLadderStep(combo);
-  const semitones = COMBO_LADDER_SEMITONES[step];
+export function getComboPitchRatio(combo: number, matsuri = false): number {
+  const table = matsuri ? MATSURI_COMBO_LADDER_SEMITONES : COMBO_LADDER_SEMITONES;
+  const step = getComboPitchLadderStep(combo, matsuri);
+  const semitones = table[step];
   return 2 ** (semitones / 12);
 }
 
@@ -296,7 +300,7 @@ export class Audio {
       }
 
       // Update pentatonic combo pitch ladder with smooth reset on break
-      const targetLadder = getComboPitchRatio(combo);
+      const targetLadder = getComboPitchRatio(combo, this._intensity === 'matsuri');
       const comboDropped = combo < this.lastCombo;
       this.ladderRatio = smoothPitchLadder(this.ladderRatio, targetLadder, comboDropped);
       this.lastCombo = combo;
@@ -581,6 +585,24 @@ export class Audio {
       notes.forEach((f, i) => {
         this.voice(t + i * 0.055, 'sine', f, 0.24, 0.052, 7000, true);
       });
+    });
+  }
+
+  /** T12: Matsuri firework launch + bloom + sparkle SFX. */
+  firework(pitchScale = 1) {
+    this.play(() => {
+      const ctx = this.live();
+      if (!ctx) return;
+      const t = ctx.currentTime;
+      const scale = Number.isFinite(pitchScale) ? Math.max(0.75, Math.min(1.4, pitchScale)) : 1;
+      // Rising whistle tail
+      this.sweepVoice(t, 'sine', 420 * scale, 1480 * scale, 0.14, 0.032, 6500);
+      // Low resonant bloom thump
+      this.sweepVoice(t + 0.12, 'sine', 148 * scale, 46, 0.24, 0.145, 580);
+      this.noiseBurst(t + 0.12, 0.16, 980, 0.09, 'bandpass', 240);
+      // High glittering crackle tail
+      this.noiseBurst(t + 0.18, 0.22, 4600, 0.045, 'highpass', 2200);
+      this.voice(t + 0.16, 'triangle', 1567.98 * scale, 0.14, 0.028, 8600, true);
     });
   }
 
