@@ -243,6 +243,7 @@ export class CanvasFx {
   private feverIntensity = 0;
   private feverPhase = 0;
   private leafAcc = 0;
+  private hueShiftDeg = 0;
 
   private remainingSec: number | null = null;
   private vignetteIntensity = 0;
@@ -294,6 +295,15 @@ export class CanvasFx {
 
   getIntensity(): EffectIntensity {
     return this.intensity;
+  }
+
+  /** T12: Sets Matsuri combo-driven background aura hue rotation in degrees. */
+  setHueShift(deg: number) {
+    this.hueShiftDeg = Number.isFinite(deg) ? ((deg % 360) + 360) % 360 : 0;
+  }
+
+  getHueShift(): number {
+    return this.hueShiftDeg;
   }
 
   setTheme(theme: FxTheme) {
@@ -362,6 +372,7 @@ export class CanvasFx {
     this.vignetteIntensity = 0;
     this.remainingSec = null;
     this.leafAcc = 0;
+    this.hueShiftDeg = 0;
     this.hitStopTimer = 0;
     this.hitStopCooldown = 0;
     this.guard.reset();
@@ -936,6 +947,222 @@ export class CanvasFx {
     this.wake();
   }
 
+  /** T12: Compact festive pop explosion triggered every 10 combos in Matsuri mode. */
+  burstSmallExplosion(clientX: number, clientY: number, text?: string, hueDeg = this.hueShiftDeg) {
+    if (this.level === 'off' || !this.canvas) return;
+    const pt = this.toLocal(clientX, clientY);
+    if (!pt) return;
+    const prof = this.profile();
+    const throttle = this.guard.scale;
+    const isFull = this.level === 'full';
+    const primary = `hsl(${Math.round(hueDeg % 360)}, 92%, 58%)`;
+    const secondary = `hsl(${Math.round((hueDeg + 48) % 360)}, 96%, 66%)`;
+
+    if (isFull) {
+      this.pushRing({
+        x: pt.x,
+        y: pt.y,
+        radius: 8,
+        maxRadius: 68,
+        life: 0,
+        maxLife: 0.4,
+        delay: 0,
+        lineWidth: 2.6,
+        color: primary,
+      });
+      this.pushRing({
+        x: pt.x,
+        y: pt.y,
+        radius: 6,
+        maxRadius: 46,
+        life: 0,
+        maxLife: 0.34,
+        delay: 0.05,
+        lineWidth: 1.6,
+        color: secondary,
+      });
+      this.flashes.push({
+        x: pt.x,
+        y: pt.y,
+        radius: 26,
+        color: secondary,
+        life: 0,
+        maxLife: 0.14,
+        brightness: prof.flashBrightness,
+      });
+
+      const sparkCount = computeParticleCount(8, this.intensity, throttle, 4);
+      const trailMax = prof.trailLength > 0 && throttle >= 0.5 ? Math.max(2, Math.floor(prof.trailLength * 0.75)) : 0;
+      for (let i = 0; i < sparkCount; i++) {
+        const angle = (Math.PI * 2 * i) / sparkCount + (Math.random() - 0.5) * 0.18;
+        const speed = 85 + Math.random() * 115;
+        this.pushParticle({
+          x: pt.x,
+          y: pt.y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 16,
+          size: 2.8 + Math.random() * 1.4,
+          life: 0,
+          maxLife: 0.38 + Math.random() * 0.16,
+          color: i % 2 === 0 ? primary : secondary,
+          kind: 'spark',
+          rot: angle,
+          rotSpeed: 0,
+          tilt: 0,
+          tiltSpeed: 0,
+          swayPhase: 0,
+          swayAmp: 0,
+          gravity: 165,
+          drag: 1.9,
+          trail: trailMax > 0 ? [{ x: pt.x, y: pt.y }] : undefined,
+          trailMax: trailMax > 0 ? trailMax : undefined,
+        });
+      }
+      this.spawnWashiConfetti(pt.x, pt.y, 64, Math.max(2, Math.round(5 * throttle)), true);
+    }
+
+    if (text) {
+      this.pushCallout({
+        x: pt.x,
+        y: pt.y - 20,
+        vy: -38,
+        text,
+        color: primary,
+        life: 0,
+        maxLife: 0.78,
+        scale: 1.08,
+      });
+    }
+    this.wake();
+  }
+
+  /** T12: Final-10-seconds countdown pulse ring & callout in Matsuri mode. */
+  burstCountdown(clientX: number, clientY: number, sec: number) {
+    if (this.level === 'off' || !this.canvas) return;
+    const pt = this.toLocal(clientX, clientY);
+    if (!pt) return;
+    const pal = this.palette();
+    const prof = this.profile();
+    const accentColor = sec <= 3 ? pal.vermilion : pal.gold;
+
+    if (this.level === 'full') {
+      this.pushRing({
+        x: pt.x,
+        y: pt.y,
+        radius: 14,
+        maxRadius: sec <= 3 ? 96 : 72,
+        life: 0,
+        maxLife: 0.45,
+        delay: 0,
+        lineWidth: sec <= 3 ? 3.2 : 2.2,
+        color: accentColor,
+      });
+      this.pushEdgePulse({
+        rgb: sec <= 3 ? pal.auraVermilionRgb : pal.auraGoldRgb,
+        life: 0,
+        maxLife: 0.36,
+        brightness: prof.flashBrightness * (sec <= 3 ? 1.0 : 0.75),
+      });
+    }
+
+    this.pushCallout({
+      x: pt.x,
+      y: pt.y,
+      vy: -26,
+      text: String(sec),
+      color: accentColor,
+      life: 0,
+      maxLife: 0.7,
+      scale: sec <= 3 ? 1.7 : 1.35,
+    });
+    this.wake();
+  }
+
+  /** T12: Matsuri finale firework burst at local normalized coordinates (0..1, 0..1). */
+  burstFirework(normX: number, normY: number, hueDeg = Math.random() * 360) {
+    if (this.level === 'off' || !this.canvas) return;
+    const x = clamp(normX, 0.1, 0.9) * this.width;
+    const y = clamp(normY, 0.12, 0.78) * this.height;
+    const prof = this.profile();
+    const throttle = this.guard.scale;
+    const isFull = this.level === 'full';
+    const baseHue = ((hueDeg % 360) + 360) % 360;
+    const primary = `hsl(${Math.round(baseHue)}, 95%, 60%)`;
+    const accent = `hsl(${Math.round((baseHue + 42) % 360)}, 98%, 68%)`;
+    const core = `hsl(${Math.round((baseHue + 180) % 360)}, 92%, 72%)`;
+
+    this.pushRing({
+      x,
+      y,
+      radius: 8,
+      maxRadius: isFull ? 105 : 64,
+      life: 0,
+      maxLife: 0.56,
+      delay: 0,
+      lineWidth: 2.8,
+      color: primary,
+    });
+    if (isFull) {
+      this.pushRing({
+        x,
+        y,
+        radius: 6,
+        maxRadius: 72,
+        life: 0,
+        maxLife: 0.48,
+        delay: 0.08,
+        lineWidth: 1.8,
+        color: accent,
+      });
+      this.flashes.push({
+        x,
+        y,
+        radius: 42,
+        color: accent,
+        life: 0,
+        maxLife: 0.2,
+        brightness: prof.flashBrightness,
+      });
+      this.pushEdgePulse({
+        rgb: this.palette().auraGoldRgb,
+        life: 0,
+        maxLife: 0.46,
+        brightness: prof.flashBrightness * 0.85,
+      });
+    }
+
+    const shellCount = computeParticleCount(isFull ? 14 : 6, this.intensity, throttle, 6);
+    const trailMax = isFull && throttle >= 0.5 ? Math.max(3, prof.trailLength) : 0;
+    for (let i = 0; i < shellCount; i++) {
+      const angle = (Math.PI * 2 * i) / shellCount + (Math.random() - 0.5) * 0.12;
+      const layerSpeed = i % 3 === 0 ? 75 : 135;
+      const speed = layerSpeed + Math.random() * 65;
+      this.pushParticle({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 18,
+        size: i % 3 === 0 ? 2.6 : 3.4,
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.35,
+        color: i % 3 === 0 ? core : i % 2 === 0 ? primary : accent,
+        kind: 'spark',
+        rot: angle,
+        rotSpeed: 0,
+        tilt: 0,
+        tiltSpeed: 0,
+        swayPhase: 0,
+        swayAmp: 0,
+        gravity: 135,
+        drag: 1.45,
+        trail: trailMax > 0 ? [{ x, y }] : undefined,
+        trailMax: trailMax > 0 ? trailMax : undefined,
+      });
+    }
+    this.spawnGoldLeaf(x, y, Math.max(3, Math.round(8 * throttle)), 36, 130, -85, 15, 0.65, 1.05);
+    this.wake();
+  }
+
   private wake() {
     if (this.raf || !this.canvas || !this.ctx || typeof requestAnimationFrame === 'undefined') return;
     this.lastT = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1231,6 +1458,16 @@ export class CanvasFx {
       0.48,
     );
 
+    const useMatsuriHue = this.intensity === 'matsuri';
+    const hue1 = Math.round((34 + this.hueShiftDeg) % 360);
+    const hue2 = Math.round((hue1 + 52) % 360);
+    const l1 = pal.isDark ? 60 : 54;
+    const l2 = pal.isDark ? 56 : 50;
+    const primaryColor = (a: number) =>
+      useMatsuriHue ? `hsla(${hue1}, 92%, ${l1}%, ${a.toFixed(3)})` : `rgba(${pal.auraGoldRgb}, ${a.toFixed(3)})`;
+    const secondaryColor = (a: number) =>
+      useMatsuriHue ? `hsla(${hue2}, 90%, ${l2}%, ${a.toFixed(3)})` : `rgba(${pal.auraVermilionRgb}, ${a.toFixed(3)})`;
+
     // Slow pulsing ambient background glow during FEVER
     if (isFull) {
       const slowPulse = 0.62 + 0.38 * Math.sin(this.feverPhase * 0.55);
@@ -1239,9 +1476,9 @@ export class CanvasFx {
       const cy = this.height * 0.52;
       const radius = Math.max(80, Math.hypot(this.width, this.height) * 0.56);
       const bgGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-      bgGrad.addColorStop(0, `rgba(${pal.auraGoldRgb}, ${centerAlpha.toFixed(3)})`);
-      bgGrad.addColorStop(0.55, `rgba(${pal.auraVermilionRgb}, ${(centerAlpha * 0.38).toFixed(3)})`);
-      bgGrad.addColorStop(1, `rgba(${pal.auraGoldRgb}, 0)`);
+      bgGrad.addColorStop(0, primaryColor(centerAlpha));
+      bgGrad.addColorStop(0.55, secondaryColor(centerAlpha * 0.38));
+      bgGrad.addColorStop(1, primaryColor(0));
       ctx.globalAlpha = 1;
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, this.width, this.height);
@@ -1250,9 +1487,9 @@ export class CanvasFx {
     // Bottom warm golden rising glow
     const bottomH = Math.max(36, this.height * 0.42);
     const bottomGrad = ctx.createLinearGradient(0, this.height, 0, this.height - bottomH);
-    bottomGrad.addColorStop(0, `rgba(${pal.auraGoldRgb}, ${baseAlpha.toFixed(3)})`);
-    bottomGrad.addColorStop(0.45, `rgba(${pal.auraVermilionRgb}, ${(baseAlpha * 0.45).toFixed(3)})`);
-    bottomGrad.addColorStop(1, `rgba(${pal.auraGoldRgb}, 0)`);
+    bottomGrad.addColorStop(0, primaryColor(baseAlpha));
+    bottomGrad.addColorStop(0.45, secondaryColor(baseAlpha * 0.45));
+    bottomGrad.addColorStop(1, primaryColor(0));
     ctx.globalAlpha = 1;
     ctx.fillStyle = bottomGrad;
     ctx.fillRect(0, this.height - bottomH, this.width, bottomH);
