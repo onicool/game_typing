@@ -78,7 +78,7 @@
 
 .mode-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 0.65rem;
   margin-bottom: 1rem;
 }
@@ -385,4 +385,44 @@
   .mission-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---- T12 Matsuri Mode Card -------------------------------------------- */
+
+.mode-tab-matsuri {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--line));
+  background: linear-gradient(
+    145deg,
+    var(--bg-recess) 0%,
+    color-mix(in srgb, var(--gold) 12%, var(--bg-recess)) 100%
+  );
+}
+.mode-tab-matsuri[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 4px 16px color-mix(in srgb, var(--gold) 24%, transparent);
+}
+.mode-tab-matsuri .mode-tab-tag {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.mode-tab-best {
+  margin-top: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed color-mix(in srgb, var(--gold) 35%, var(--line));
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--ink-soft);
+}
+.mode-tab-best b {
+  color: var(--gold);
+}
+
+@media (max-width: 1080px) {
+  .mode-tabs { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 860px) {
+  .mode-tabs { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .mode-tabs { grid-template-columns: 1fr; }
 }

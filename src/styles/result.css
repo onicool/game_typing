@@ -256,3 +256,48 @@
     animation: none !important;
   }
 }
+
+/* ---- T12 Matsuri Result Evaluation Banner ----------------------------- */
+
+.matsuri-eval-banner {
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--gold);
+  box-shadow: var(--shadow-sm);
+}
+.matsuri-eval-banner.accent-jade { border-left-color: var(--jade); }
+.matsuri-eval-banner.accent-vermilion { border-left-color: var(--accent); }
+.matsuri-eval-banner.accent-gold {
+  border-left-color: var(--gold);
+  background: linear-gradient(135deg, var(--bg-elev) 0%, color-mix(in srgb, var(--gold) 10%, var(--bg-elev)) 100%);
+}
+.matsuri-eval-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+.matsuri-tier-badge {
+  font-weight: 900;
+  font-size: 0.88rem;
+  padding: 0.16rem 0.6rem;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.matsuri-eval-banner.accent-jade .matsuri-tier-badge {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+.matsuri-eval-banner.accent-vermilion .matsuri-tier-badge {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.matsuri-eval-comment {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}

@@ -1,4 +1,11 @@
 import { isMajorComboMilestone } from '../fx/intensity';
+import {
+  MATSURI_FINAL_COUNTDOWN_SEC,
+  matsuriComboMultiplier,
+  matsuriHueRotationDeg,
+  MatsuriScoreTracker,
+  MatsuriWordSource,
+} from '../fx/matsuri';
 import { StagePrompt } from '../ui/stage-prompt';
 import { Round } from '../game/round';
 import { comboLabel, comboMultiplier } from '../game/score';
@@ -17,6 +24,8 @@ import {
   canvasFx,
   esc,
   keyboard,
+  recordMatsuriBestScore,
+  reducedMotion,
   settings,
   showModal,
   state,
@@ -64,6 +73,16 @@ let retryArmedUntil = 0;
 let imeToastTimer: ReturnType<typeof setTimeout> | null = null;
 let lastWaveNotified = 1;
 let lastTimerExtendFlashUntil = 0;
+let matsuriTracker: MatsuriScoreTracker | null = null;
+let matsuriLastCountdownSec: number | null = null;
+let matsuriFinaleActive = false;
+let matsuriFinaleTimers: ReturnType<typeof setTimeout>[] = [];
+
+function clearMatsuriFinale() {
+  for (const id of matsuriFinaleTimers) clearTimeout(id);
+  matsuriFinaleTimers = [];
+  matsuriFinaleActive = false;
+}
 
 function clearCountdown() {
   if (countdownTimer !== null) {
@@ -79,6 +98,7 @@ export function stopPlayLoops() {
     playRaf = 0;
   }
   clearCountdown();
+  clearMatsuriFinale();
   if (imeToastTimer) {
     clearTimeout(imeToastTimer);
     imeToastTimer = null;
@@ -118,15 +138,28 @@ export function launchRun(config: ActiveRunConfig, actions: AppActions) {
   stopPlayLoops();
   showModal(null);
 
-  state.activeConfig = config;
-  const baselines = loadBaselines(config.dict);
-  state.round = new Round(config.dict, state.prefs, {
-    mode: config.mode,
-    durationMs: config.durationMs,
-    maxLives: config.maxLives,
-    wordLimit: config.wordLimit,
-    seed: config.seed,
-    source: config.source,
+  const isMatsuri = Boolean(config.isMatsuri);
+  const runConfig: ActiveRunConfig = isMatsuri
+    ? {
+        ...config,
+        previousBestScore: state.matsuriBestScore > 0 ? state.matsuriBestScore : null,
+      }
+    : config;
+  state.activeConfig = runConfig;
+  matsuriTracker = isMatsuri ? new MatsuriScoreTracker() : null;
+  matsuriLastCountdownSec = null;
+
+  const baselines = loadBaselines(runConfig.dict);
+  const wordSource = isMatsuri
+    ? new MatsuriWordSource(runConfig.dict, runConfig.seed)
+    : runConfig.source;
+  state.round = new Round(runConfig.dict, state.prefs, {
+    mode: runConfig.mode,
+    durationMs: runConfig.durationMs,
+    maxLives: runConfig.maxLives,
+    wordLimit: runConfig.wordLimit,
+    seed: runConfig.seed,
+    source: wordSource,
     baselines,
   });
 
@@ -138,8 +171,15 @@ export function launchRun(config: ActiveRunConfig, actions: AppActions) {
   appBus.emit('view:change', { view: 'play' });
   renderPlayShell(actions);
 
+  if (isMatsuri) {
+    canvasFx.setFever(true);
+    canvasFx.setHueShift(0);
+    playDom?.stageCard.style.setProperty('--matsuri-hue', '0deg');
+  }
+
   if (state.bgmStyle !== 'off') {
-    bgm.setIntensity(0);
+    bgm.setFinalSprint(false);
+    bgm.setIntensity(isMatsuri ? 1 : 0);
     bgm.start();
   }
 
@@ -311,6 +351,49 @@ function startCountdown(actions: AppActions) {
   }, 850);
 }
 
+function runMatsuriFinaleAndFinish(actions: AppActions) {
+  if (matsuriFinaleActive) return;
+  if (reducedMotion.matches || state.fxLevel === 'off' || !playDom) {
+    finishActiveRun(actions);
+    return;
+  }
+  matsuriFinaleActive = true;
+  if (playRaf) {
+    cancelAnimationFrame(playRaf);
+    playRaf = 0;
+  }
+  bgm.setFinalSprint(false);
+  playDom.stageCard.classList.add('is-matsuri-finale');
+
+  const cardRect = playDom.stageCard.getBoundingClientRect();
+  const centerX = cardRect.left + cardRect.width * 0.5;
+  const centerY = cardRect.top + cardRect.height * 0.42;
+  canvasFx.burstMilestone(centerX, centerY, '祭フィナーレ！', 'gold', { edgePulse: true });
+
+  const salvos: readonly { delay: number; nx: number; ny: number; hue: number; pitch: number }[] = [
+    { delay: 0, nx: 0.24, ny: 0.34, hue: 14, pitch: 0.96 },
+    { delay: 190, nx: 0.76, ny: 0.30, hue: 48, pitch: 1.04 },
+    { delay: 390, nx: 0.50, ny: 0.24, hue: 325, pitch: 1.12 },
+    { delay: 610, nx: 0.34, ny: 0.42, hue: 165, pitch: 1.0 },
+    { delay: 780, nx: 0.66, ny: 0.38, hue: 28, pitch: 1.18 },
+  ];
+
+  for (const s of salvos) {
+    const id = setTimeout(() => {
+      if (!matsuriFinaleActive || state.currentView !== 'play') return;
+      canvasFx.burstFirework(s.nx, s.ny, s.hue);
+      audio.firework(s.pitch);
+    }, s.delay);
+    matsuriFinaleTimers.push(id);
+  }
+
+  const endId = setTimeout(() => {
+    matsuriFinaleActive = false;
+    finishActiveRun(actions);
+  }, 1250);
+  matsuriFinaleTimers.push(endId);
+}
+
 function startPlayAnimationLoop(actions: AppActions) {
   let prevT = performance.now();
   const step = (now: number) => {
@@ -320,13 +403,43 @@ function startPlayAnimationLoop(actions: AppActions) {
 
     state.round.tick(now, dt);
     if (state.round.finished) {
-      finishActiveRun(actions);
+      if (state.activeConfig?.isMatsuri && state.round.outcome === 'finished') {
+        runMatsuriFinaleAndFinish(actions);
+      } else {
+        finishActiveRun(actions);
+      }
       return;
     }
 
     syncHudDom(now);
-    canvasFx.setFever(state.round.feverActive);
-    bgm.setIntensity(state.round.feverActive ? 1 : Math.min(0.65, state.round.chain / 55));
+    const isMatsuri = Boolean(state.activeConfig?.isMatsuri && matsuriTracker);
+    if (isMatsuri && matsuriTracker) {
+      canvasFx.setFever(true);
+      const hueDeg = matsuriHueRotationDeg(matsuriTracker.chain);
+      canvasFx.setHueShift(hueDeg);
+      playDom?.stageCard.style.setProperty('--matsuri-hue', `${hueDeg}deg`);
+
+      const remSec = state.round.remainingMs(now) / 1000;
+      const inFinal10 = state.round.started && Number.isFinite(remSec) && remSec > 0 && remSec <= MATSURI_FINAL_COUNTDOWN_SEC;
+      bgm.setIntensity(1);
+      bgm.setFinalSprint(inFinal10);
+      canvasFx.setRemainingTime(inFinal10 ? remSec : null);
+
+      if (inFinal10 && playDom) {
+        const secInt = Math.ceil(remSec);
+        if (matsuriLastCountdownSec !== secInt) {
+          matsuriLastCountdownSec = secInt;
+          const rect = playDom.stageCard.getBoundingClientRect();
+          canvasFx.burstCountdown(rect.left + rect.width * 0.5, rect.top + rect.height * 0.34, secInt);
+          if (secInt <= 3 && secInt >= 1) {
+            audio.countdown(secInt as 3 | 2 | 1);
+          }
+        }
+      }
+    } else {
+      canvasFx.setFever(state.round.feverActive);
+      bgm.setIntensity(state.round.feverActive ? 1 : Math.min(0.65, state.round.chain / 55));
+    }
 
     playRaf = requestAnimationFrame(step);
   };
@@ -366,13 +479,16 @@ function syncHudDom(now: number) {
     playDom.wave.textContent = `WAVE ${round.wave}`;
   }
 
+  const isMatsuri = Boolean(state.activeConfig.isMatsuri && matsuriTracker);
+  const displayScore = isMatsuri && matsuriTracker ? matsuriTracker.score : round.score;
+
   // Accuracy, score & speed
   const acc = round.accuracy();
   playDom.acc.textContent = `${(acc * 100).toFixed(1)}%`;
   playDom.acc.className = round.correct + round.misses > 0
     ? (acc >= 0.98 ? 'is-jade' : acc < 0.92 ? 'is-danger' : '')
     : '';
-  playDom.score.textContent = round.score.toLocaleString();
+  playDom.score.textContent = displayScore.toLocaleString();
   const elapsedSec = round.elapsedMs(now) / 1000;
   const kps = round.started && elapsedSec > 0.25 ? round.correct / elapsedSec : 0;
   playDom.speed.textContent = `${kps.toFixed(1)}打/秒`;
@@ -383,7 +499,7 @@ function syncHudDom(now: number) {
     const total = round.durationMs || 60_000;
     const prog = Math.min(1, round.elapsedMs(now) / total);
     const expectedAtNow = Math.round(pb * prog);
-    const delta = round.score - expectedAtNow;
+    const delta = displayScore - expectedAtNow;
     playDom.pace.hidden = false;
     playDom.pace.textContent = `PB ${delta >= 0 ? '+' : ''}${delta}`;
     playDom.pace.className = `hud-pace ${delta >= 0 ? 'is-ahead' : 'is-behind'}`;
@@ -392,19 +508,35 @@ function syncHudDom(now: number) {
   }
 
   // Combo, rhythm cadence & Fever gauge
-  playDom.feverFill.style.width = `${round.feverGauge.toFixed(1)}%`;
-  playDom.stageCard.classList.toggle('is-fever', round.feverActive);
-  playDom.rhythmDots.dataset.stage = String(round.stage);
+  if (isMatsuri && matsuriTracker) {
+    const remSec = Number.isFinite(rem) ? rem / 1000 : Infinity;
+    const inFinal10 = round.started && remSec > 0 && remSec <= MATSURI_FINAL_COUNTDOWN_SEC;
+    playDom.feverFill.style.width = '100%';
+    playDom.stageCard.classList.add('is-fever', 'is-matsuri');
+    playDom.stageCard.classList.toggle('is-matsuri-final10', inFinal10);
+    playDom.rhythmDots.dataset.stage = String(round.stage);
 
-  playDom.comboPill.classList.toggle('is-live', round.chain >= 3);
-  playDom.comboCount.textContent = `${round.chain} CHAIN`;
-  const label = comboLabel(round.chain, round.feverActive);
-  const mult = comboMultiplier(round.chain, round.feverActive);
-  if (label) {
+    playDom.comboPill.classList.toggle('is-live', matsuriTracker.chain >= 1);
+    playDom.comboCount.textContent = `${matsuriTracker.chain} CHAIN`;
+    const mult = matsuriComboMultiplier(matsuriTracker.chain);
     playDom.comboBadge.hidden = false;
-    playDom.comboBadge.textContent = `${label} ×${mult.toFixed(mult % 1 === 0 ? 1 : 2)}`;
+    playDom.comboBadge.textContent = `祭 ×${mult.toFixed(mult % 1 === 0 ? 1 : 2)}`;
   } else {
-    playDom.comboBadge.hidden = true;
+    playDom.feverFill.style.width = `${round.feverGauge.toFixed(1)}%`;
+    playDom.stageCard.classList.remove('is-matsuri', 'is-matsuri-final10', 'is-matsuri-finale');
+    playDom.stageCard.classList.toggle('is-fever', round.feverActive);
+    playDom.rhythmDots.dataset.stage = String(round.stage);
+
+    playDom.comboPill.classList.toggle('is-live', round.chain >= 3);
+    playDom.comboCount.textContent = `${round.chain} CHAIN`;
+    const label = comboLabel(round.chain, round.feverActive);
+    const mult = comboMultiplier(round.chain, round.feverActive);
+    if (label) {
+      playDom.comboBadge.hidden = false;
+      playDom.comboBadge.textContent = `${label} ×${mult.toFixed(mult % 1 === 0 ? 1 : 2)}`;
+    } else {
+      playDom.comboBadge.hidden = true;
+    }
   }
 
   // Hints
@@ -439,7 +571,7 @@ function showImeToast() {
 
 export function handlePlayKeydown(e: KeyboardEvent, actions: AppActions) {
   const round = state.round;
-  if (!round || !playDom) return;
+  if (!round || !playDom || matsuriFinaleActive) return;
 
   // IME warning guard
   if (e.isComposing || e.key === 'Process' || e.key === 'Unidentified') {
@@ -492,13 +624,25 @@ export function handlePlayKeydown(e: KeyboardEvent, actions: AppActions) {
 
   const now = performance.now();
   const out = round.input(e.key, now, e.code);
+  const isMatsuri = Boolean(state.activeConfig?.isMatsuri && matsuriTracker);
+
   if (out.late) {
-    finishActiveRun(actions);
+    if (isMatsuri && round.outcome === 'finished') {
+      runMatsuriFinaleAndFinish(actions);
+    } else {
+      finishActiveRun(actions);
+    }
     return;
   }
   if (round.paused) return;
 
   if (!out.accepted) {
+    if (isMatsuri && matsuriTracker) {
+      matsuriTracker.onMiss();
+      const hueDeg = matsuriHueRotationDeg(matsuriTracker.chain);
+      canvasFx.setHueShift(hueDeg);
+      playDom.stageCard.style.setProperty('--matsuri-hue', `${hueDeg}deg`);
+    }
     audio.miss();
     keyboard.press(e.key, false);
     canvasFx.burstMiss(cx, cy);
@@ -512,52 +656,93 @@ export function handlePlayKeydown(e: KeyboardEvent, actions: AppActions) {
   }
 
   // Accepted keystroke!
-  audio.keyHit(round.chain, out.critical, round.feverActive);
-  keyboard.press(e.key, true);
-  canvasFx.burstKey(cx, cy, { critical: out.critical, fever: round.feverActive, combo: round.chain });
+  if (isMatsuri && matsuriTracker) {
+    const mHit = matsuriTracker.onHit(out.critical);
+    const hueDeg = matsuriHueRotationDeg(mHit.chain);
+    canvasFx.setHueShift(hueDeg);
+    playDom.stageCard.style.setProperty('--matsuri-hue', `${hueDeg}deg`);
 
-  if (out.feverActivated) {
-    audio.feverStart();
-    canvasFx.burstMilestone(stripCx, stripCy - 18, 'FEVER TIME!', 'gold', { edgePulse: true });
-  } else if (out.comboMilestone !== null) {
-    const tier = out.comboMilestone >= 100 ? 3 : out.comboMilestone >= 50 ? 2 : 1;
-    const isMajor = isMajorComboMilestone(out.comboMilestone);
-    audio.comboMilestone(tier, { taiko: isMajor });
-    canvasFx.burstMilestone(stripCx, stripCy - 16, `${out.comboMilestone} CHAIN!`, 'vermilion', { edgePulse: isMajor });
-  }
+    audio.keyHit(mHit.chain, out.critical, true);
+    keyboard.press(e.key, true);
+    canvasFx.burstKey(cx, cy, { critical: out.critical, fever: true, combo: mHit.chain });
 
-  if (out.wordDone) {
-    audio.wordClear(out.wordClean, round.feverActive);
-    playDom.stageCard.classList.remove('is-word-punch');
-    void playDom.stageCard.offsetWidth;
-    playDom.stageCard.classList.add('is-word-punch');
-
-    const label = out.timeExtendMs > 0
-      ? `+${(out.timeExtendMs / 1000).toFixed(1)}s`
-      : out.wordClean ? `CLEAN +${out.pointsDelta}` : `+${out.pointsDelta}`;
-    canvasFx.burstWord(stripCx, stripCy, stripRect.width, { clean: out.wordClean, fever: round.feverActive, label });
-
-    if (out.timeExtendMs > 0) {
-      lastTimerExtendFlashUntil = now + 500;
-      audio.timeExtend();
+    if (mHit.smallExplosion) {
+      const tier = mHit.chain >= 100 ? 3 : mHit.chain >= 50 ? 2 : 1;
+      const isMajor = isMajorComboMilestone(mHit.chain);
+      audio.comboMilestone(tier, { taiko: isMajor });
+      canvasFx.burstSmallExplosion(stripCx, stripCy - 14, `${mHit.chain} CHAIN!`, hueDeg);
     }
-    if (round.mode === 'rush' && round.wave > lastWaveNotified) {
-      lastWaveNotified = round.wave;
-      canvasFx.burstMilestone(stripCx, stripCy - 24, `WAVE ${round.wave}!`, 'jade');
-    }
-  }
 
-  if (round.chain >= 3 && (round.chain % 5 === 0 || out.wordDone)) {
-    playDom.comboPill.classList.remove('is-pop');
-    void playDom.comboPill.offsetWidth;
-    playDom.comboPill.classList.add('is-pop');
+    if (out.wordDone) {
+      const wordKana = out.completedWord?.kana ?? 1;
+      const mWord = matsuriTracker.onWordClear(wordKana, out.wordClean);
+      const totalPts = mHit.pointsDelta + mWord.pointsDelta;
+      audio.wordClear(out.wordClean, true);
+      playDom.stageCard.classList.remove('is-word-punch');
+      void playDom.stageCard.offsetWidth;
+      playDom.stageCard.classList.add('is-word-punch');
+
+      const label = out.wordClean ? `祭 +${totalPts}` : `+${totalPts}`;
+      canvasFx.burstWord(stripCx, stripCy, stripRect.width, { clean: out.wordClean, fever: true, label });
+    }
+
+    if (mHit.chain >= 3 && (mHit.chain % 5 === 0 || out.wordDone)) {
+      playDom.comboPill.classList.remove('is-pop');
+      void playDom.comboPill.offsetWidth;
+      playDom.comboPill.classList.add('is-pop');
+    }
+  } else {
+    audio.keyHit(round.chain, out.critical, round.feverActive);
+    keyboard.press(e.key, true);
+    canvasFx.burstKey(cx, cy, { critical: out.critical, fever: round.feverActive, combo: round.chain });
+
+    if (out.feverActivated) {
+      audio.feverStart();
+      canvasFx.burstMilestone(stripCx, stripCy - 18, 'FEVER TIME!', 'gold', { edgePulse: true });
+    } else if (out.comboMilestone !== null) {
+      const tier = out.comboMilestone >= 100 ? 3 : out.comboMilestone >= 50 ? 2 : 1;
+      const isMajor = isMajorComboMilestone(out.comboMilestone);
+      audio.comboMilestone(tier, { taiko: isMajor });
+      canvasFx.burstMilestone(stripCx, stripCy - 16, `${out.comboMilestone} CHAIN!`, 'vermilion', { edgePulse: isMajor });
+    }
+
+    if (out.wordDone) {
+      audio.wordClear(out.wordClean, round.feverActive);
+      playDom.stageCard.classList.remove('is-word-punch');
+      void playDom.stageCard.offsetWidth;
+      playDom.stageCard.classList.add('is-word-punch');
+
+      const label = out.timeExtendMs > 0
+        ? `+${(out.timeExtendMs / 1000).toFixed(1)}s`
+        : out.wordClean ? `CLEAN +${out.pointsDelta}` : `+${out.pointsDelta}`;
+      canvasFx.burstWord(stripCx, stripCy, stripRect.width, { clean: out.wordClean, fever: round.feverActive, label });
+
+      if (out.timeExtendMs > 0) {
+        lastTimerExtendFlashUntil = now + 500;
+        audio.timeExtend();
+      }
+      if (round.mode === 'rush' && round.wave > lastWaveNotified) {
+        lastWaveNotified = round.wave;
+        canvasFx.burstMilestone(stripCx, stripCy - 24, `WAVE ${round.wave}!`, 'jade');
+      }
+    }
+
+    if (round.chain >= 3 && (round.chain % 5 === 0 || out.wordDone)) {
+      playDom.comboPill.classList.remove('is-pop');
+      void playDom.comboPill.offsetWidth;
+      playDom.comboPill.classList.add('is-pop');
+    }
   }
 
   syncPromptDom(false);
   syncHudDom(now);
 
   if (round.finished) {
-    finishActiveRun(actions);
+    if (isMatsuri && round.outcome === 'finished') {
+      runMatsuriFinaleAndFinish(actions);
+    } else {
+      finishActiveRun(actions);
+    }
   }
 }
 
@@ -565,12 +750,19 @@ export function finishActiveRun(actions: AppActions) {
   if (!state.round || !state.activeConfig) return;
   const finishedRound = state.round;
   const config = state.activeConfig;
+  const tracker = matsuriTracker;
+  const isMatsuri = Boolean(config.isMatsuri && tracker);
   state.round = null;
+  matsuriTracker = null;
+  matsuriLastCountdownSec = null;
 
   stopPlayLoops();
   showModal(null);
 
-  const res = finishedRound.result();
+  const rawRes = finishedRound.result();
+  const res = isMatsuri && tracker
+    ? { ...rawRes, score: tracker.score, maxChain: tracker.maxChain }
+    : rawRes;
   const elapsedMs = finishedRound.elapsedMs(performance.now());
   const sessionId = `kaida-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const endedAt = Date.now();
@@ -579,26 +771,42 @@ export function finishActiveRun(actions: AppActions) {
   settings.set('prefs', state.prefs);
   updateBaselines(config.dict, finishedRound.log);
 
-  const profileUpdate = recordRunToProfile(state.profile, {
-    mode: config.mode,
-    courseId: config.dict.id,
-    ruleKey: config.ruleKey,
-    score: res.score,
-    rating: res.rating,
-    grade: res.grade,
-    keysPerSec: res.keysPerSec,
-    accuracy: res.accuracy,
-    correctKeys: finishedRound.correct,
-    wordsDone: res.wordsDone,
-    maxChain: res.maxChain,
-    wave: res.wave,
-    outcome: res.outcome,
-    isDaily: config.isDaily,
-    drillId: config.drillId,
-    now: endedAt,
-  });
-  state.profile = profileUpdate.nextProfile;
-  saveProfile(state.profile);
+  let profileUpdate;
+  let matsuriPreviousBest: number | null | undefined;
+  let matsuriIsNewRecord: boolean | undefined;
+
+  if (isMatsuri) {
+    const matsuriBest = recordMatsuriBestScore(res.score);
+    matsuriPreviousBest = matsuriBest.previousBest;
+    matsuriIsNewRecord = matsuriBest.isNewRecord;
+    profileUpdate = {
+      nextProfile: state.profile,
+      isNewRecord: matsuriBest.isNewRecord,
+      previousBest: null,
+      newlyUnlockedMilestones: [],
+    };
+  } else {
+    profileUpdate = recordRunToProfile(state.profile, {
+      mode: config.mode,
+      courseId: config.dict.id,
+      ruleKey: config.ruleKey,
+      score: res.score,
+      rating: res.rating,
+      grade: res.grade,
+      keysPerSec: res.keysPerSec,
+      accuracy: res.accuracy,
+      correctKeys: finishedRound.correct,
+      wordsDone: res.wordsDone,
+      maxChain: res.maxChain,
+      wave: res.wave,
+      outcome: res.outcome,
+      isDaily: config.isDaily,
+      drillId: config.drillId,
+      now: endedAt,
+    });
+    state.profile = profileUpdate.nextProfile;
+    saveProfile(state.profile);
+  }
 
   audio.finish(profileUpdate.isNewRecord);
 
@@ -636,6 +844,8 @@ export function finishActiveRun(actions: AppActions) {
     elapsedMs,
     saveStatus: 'saving',
     profileUpdate,
+    matsuriPreviousBest,
+    matsuriIsNewRecord,
   };
 
   state.currentView = 'result';

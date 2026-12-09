@@ -1,4 +1,5 @@
 import { COURSE_META, DICTIONARIES } from '../content/words';
+import { evaluateMatsuriScore, MATSURI_DURATION_MS } from '../fx/matsuri';
 import { type RoundMode } from '../game/round';
 import { evaluateRank } from '../game/rank';
 import { dailySeed, recordKey, todayKey } from '../game/profile';
@@ -25,6 +26,7 @@ function ruleKeyForHome(mode: HomeMode): string {
   if (mode === 'score') return `${state.durationSec}s`;
   if (mode === 'rush') return 'rush30';
   if (mode === 'precision') return state.precisionPreset;
+  if (mode === 'matsuri') return 'matsuri60';
   return 'daily60';
 }
 
@@ -59,6 +61,24 @@ export function startFromHome(actions: AppActions) {
       durationMs: 60_000,
       seed: dailySeed(date),
       isDaily: true,
+      previousBestScore: pb,
+    });
+    return;
+  }
+
+  if (state.homeMode === 'matsuri') {
+    const selected = DICTIONARIES.find(d => d.id === state.selectedCourseId);
+    const dict = selected && selected.kind !== 'passage'
+      ? selected
+      : DICTIONARIES.find(d => d.id === 'jp-core') ?? DICTIONARIES[0];
+    const pb = state.matsuriBestScore > 0 ? state.matsuriBestScore : null;
+    actions.launchRun({
+      label: `祭モード · ${dict.name}`,
+      mode: 'benchmark',
+      dict,
+      ruleKey: 'matsuri60',
+      durationMs: MATSURI_DURATION_MS,
+      isMatsuri: true,
       previousBestScore: pb,
     });
     return;
@@ -129,7 +149,9 @@ export function renderHome(actions: AppActions) {
       `
       : state.homeMode === 'rush'
         ? `<span class="small muted">初期30秒・1語クリアごとに時間延長（上限45秒）・ミスなしボーナスあり</span>`
-        : `<span class="small muted">日付固定シード（${esc(today)}）・60秒同条件勝負${dailyDoneToday ? `・本日の記録 ${state.profile.daily.todayBestScore.toLocaleString()}点` : ''}</span>`;
+        : state.homeMode === 'matsuri'
+          ? `<span class="small muted">60秒スコアアタック・短めワード優先・ミスペナルティ軽減・常時FEVER祭演出${state.matsuriBestScore > 0 ? `・自己ベスト ${state.matsuriBestScore.toLocaleString()}点（${evaluateMatsuriScore(state.matsuriBestScore).label}）` : ''}</span>`
+          : `<span class="small muted">日付固定シード（${esc(today)}）・60秒同条件勝負${dailyDoneToday ? `・本日の記録 ${state.profile.daily.todayBestScore.toLocaleString()}点` : ''}</span>`;
 
   const weaknessBanner = state.topHomeWeakness
     ? `
@@ -217,6 +239,11 @@ export function renderHome(actions: AppActions) {
         <button type="button" class="mode-tab" data-mode="daily" aria-pressed="${state.homeMode === 'daily'}">
           <div class="mode-tab-name"><span>今日のデイリー</span><span class="mode-tab-tag">DAILY</span></div>
           <p>毎日更新の固定シード60秒。連続記録を伸ばそう。</p>
+        </button>
+        <button type="button" class="mode-tab mode-tab-matsuri" data-mode="matsuri" aria-pressed="${state.homeMode === 'matsuri'}">
+          <div class="mode-tab-name"><span>祭モード</span><span class="mode-tab-tag">MATSURI</span></div>
+          <p>常時FEVER＆花火フィナーレ！短語連打で高倍率60秒。</p>
+          <div class="mode-tab-best">${state.matsuriBestScore > 0 ? `BEST <b>${state.matsuriBestScore.toLocaleString()}</b>点 · ${esc(evaluateMatsuriScore(state.matsuriBestScore).label)}` : '未挑戦'}</div>
         </button>
       </div>
       <div class="rule-strip">
