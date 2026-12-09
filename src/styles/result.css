@@ -257,6 +257,172 @@
   }
 }
 
+/* ---- T13 Evaluation Visibility (Percentile, Distribution & Course Avg) -- */
+
+.result-eval-card {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 1.25rem;
+  padding: 1.1rem 1.35rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+}
+
+.eval-pop-col,
+.eval-history-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.eval-history-col {
+  padding-left: 1.25rem;
+  border-left: 1px solid var(--line);
+  justify-content: center;
+}
+
+.eval-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.eval-title {
+  font-size: 0.92rem;
+  color: var(--ink-soft);
+}
+.eval-title strong {
+  color: var(--ink);
+  font-size: 1.05rem;
+}
+
+.eval-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+  color: var(--ink-muted);
+}
+
+.eval-dist-svg {
+  width: 100%;
+  height: auto;
+  max-height: 112px;
+  display: block;
+}
+
+.eval-axis-line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.eval-hist-bar {
+  fill: var(--ink-muted);
+  opacity: 0.16;
+}
+.eval-hist-bar.is-active {
+  fill: var(--jade);
+  opacity: 0.34;
+}
+.eval-curve-area {
+  fill: var(--jade-soft);
+  opacity: 0.35;
+}
+.eval-curve-line {
+  fill: none;
+  stroke: var(--jade);
+  stroke-width: 1.8;
+}
+.eval-mean-line {
+  stroke: var(--ink-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+}
+.eval-user-line {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+.eval-user-dot {
+  fill: var(--accent);
+  stroke: var(--bg-elev);
+  stroke-width: 1.5;
+}
+.eval-user-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  fill: var(--accent);
+}
+.eval-tick {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  fill: var(--ink-muted);
+}
+
+.eval-note {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.eval-first-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 0.25rem 0.7rem;
+  border-radius: 8px;
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+
+.eval-cmp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.eval-cmp-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-recess);
+  border: 1px solid var(--line);
+}
+.eval-cmp-item small {
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+.eval-cmp-item strong {
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.eval-cmp-item strong.is-up { color: var(--jade); }
+.eval-cmp-item strong.is-down { color: var(--accent); }
+
+@media (max-width: 860px) {
+  .result-eval-card {
+    grid-template-columns: 1fr;
+  }
+  .eval-history-col {
+    padding-left: 0;
+    padding-top: 1rem;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
 /* ---- T12 Matsuri Result Evaluation Banner ----------------------------- */
 
 .matsuri-eval-banner {

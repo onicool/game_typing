@@ -1,7 +1,9 @@
 import { DICTIONARIES } from '../content/words';
 import { MILESTONES } from '../game/profile';
 import { analyze } from '../stats/analyze';
+import { modelMedianKanaPerSec, POPULATION_MODEL } from '../stats/population';
 import { loadEvents, loadSessions } from '../stats/store';
+import type { Report } from '../stats/types';
 import { renderFingerBalance, renderReport } from '../ui/report';
 import { $, appMain, esc, state, type AppActions } from '../app/state';
 
@@ -12,6 +14,63 @@ function analyticsTargetName(id: string): string {
 
 function analyticsDrillDict(id: string): string {
   return id === 'all' ? 'jp-core' : id;
+}
+
+function attachModelMedianOverlay(host: HTMLElement, report: Report): void {
+  if (typeof host.querySelector !== 'function') return;
+  const pts = report.trend
+    .filter(p => Number.isFinite(p.kanaPerSec) && Number.isFinite(p.accuracy))
+    .slice(-30);
+  if (pts.length < 2) return;
+
+  const medianKps = modelMedianKanaPerSec();
+  const legend = host.querySelector<HTMLElement>('.rp-trend .trend-legend');
+  if (legend && !legend.querySelector('.trend-model-ref-legend')) {
+    const span = document.createElement('span');
+    span.className = 'trend-model-ref-legend muted';
+    span.textContent = `　点線: モデル中央値（参考 ${POPULATION_MODEL.meanWpm} WPM ≈ ${medianKps.toFixed(1)} 字/秒）`;
+    legend.appendChild(span);
+  }
+
+  const svg = host.querySelector<SVGSVGElement>('.rp-trend svg.trend');
+  if (!svg || svg.querySelector('.trend-model-ref')) return;
+
+  const speed = pts.map(p => p.kanaPerSec!);
+  const speedLo = Math.max(0, Math.min(...speed) * 0.85);
+  const speedHi = Math.max(1, Math.max(...speed) * 1.15);
+  if (medianKps < speedLo || medianKps > speedHi) return;
+
+  const W = 560;
+  const H = 170;
+  const P = 44;
+  const top = 24;
+  const bottom = H - 24;
+  const y = bottom - ((medianKps - speedLo) / (speedHi - speedLo || 1)) * (bottom - top);
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const g = document.createElementNS(ns, 'g');
+  g.setAttribute('class', 'trend-model-ref');
+
+  const line = document.createElementNS(ns, 'line');
+  line.setAttribute('x1', String(P));
+  line.setAttribute('y1', y.toFixed(1));
+  line.setAttribute('x2', String(W - P));
+  line.setAttribute('y2', y.toFixed(1));
+  line.setAttribute('class', 'trend-model-median-line');
+
+  const label = document.createElementNS(ns, 'text');
+  label.setAttribute('x', String(W - P - 4));
+  label.setAttribute('y', Math.max(top + 10, y - 4).toFixed(1));
+  label.setAttribute('text-anchor', 'end');
+  label.setAttribute('class', 'trend-model-median-label');
+  label.textContent = `モデル中央値（参考 ${medianKps.toFixed(1)}字/秒）`;
+
+  g.appendChild(line);
+  g.appendChild(label);
+
+  const firstDotGroup = svg.querySelector('.trend-hit-group');
+  if (firstDotGroup) svg.insertBefore(g, firstDotGroup);
+  else svg.appendChild(g);
 }
 
 export function renderAnalyticsShell(actions: AppActions) {
@@ -112,6 +171,7 @@ export function renderAnalyticsContent(dictName: string, actions: AppActions) {
   if (!host) return;
 
   renderReport(host, state.cachedReport.data, dictName, state.analyticsMetric);
+  attachModelMedianOverlay(host, state.cachedReport.data);
   if (fingerHost) fingerHost.innerHTML = renderFingerBalance(state.cachedReport.data);
 
   if (recentBody) {
